@@ -69,7 +69,7 @@ npx -y -p node@24 node node_modules/@capacitor/cli/bin/capacitor sync android
 cd android && ./gradlew assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
 ```
 
-iOS needs a Mac with Xcode. See `docs/FIELD_TEST.md`.
+Full Android guide (install, connect the server, browser-only testing, troubleshooting): `docs/ANDROID.md`. iOS needs a Mac with Xcode, see `docs/FIELD_TEST.md`.
 
 ## Knowing what the walker wants
 

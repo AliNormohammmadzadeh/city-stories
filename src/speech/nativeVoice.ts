@@ -15,6 +15,7 @@ export class NativeVoice implements SpeechOutput {
   readonly id = 'browser';
   private unavailableUntil = 0;
   private warned = false;
+  private failures = 0;
 
   constructor(
     private rate = 0.98,
@@ -30,7 +31,20 @@ export class NativeVoice implements SpeechOutput {
       // The engine can take a few seconds to start after launch.
       for (let i = 0; i < 12; i++) {
         try {
-          const r = await FusedLocation.speak({ text, rate: this.rate });
+          // Watchdog: some engines (or phones without an audio route) never report
+          // "done". Don't let one sentence block the story.
+          const limit = sentenceTimeLimit(text);
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const r = await Promise.race([
+            FusedLocation.speak({ text, rate: this.rate }),
+            new Promise<null>((res) => (timer = setTimeout(() => res(null), limit))),
+          ]);
+          clearTimeout(timer);
+          if (r === null) {
+            void FusedLocation.stopSpeaking();
+            throw new Error(`Speech did not finish within ${Math.round(limit / 1000)} s`);
+          }
+          this.failures = 0;
           return r.completed && !signal?.aborted;
         } catch (err) {
           if (!/not ready/i.test((err as Error).message)) throw err;
@@ -41,7 +55,9 @@ export class NativeVoice implements SpeechOutput {
       throw new Error('Speech engine not ready');
     } catch (err) {
       console.warn('Native speech unavailable', err);
-      this.unavailableUntil = Date.now() + 30_000; // try the engine again later
+      // Try the engine again later; back off further each time it fails.
+      this.failures++;
+      this.unavailableUntil = Date.now() + Math.min(300_000, 30_000 * 2 ** (this.failures - 1));
       if (!this.warned) {
         this.warned = true;
         this.onUnavailable();
@@ -65,4 +81,9 @@ export class NativeVoice implements SpeechOutput {
   }
 
   unlock(): void {}
+}
+
+/** Longest a sentence may take to speak: generous reading time plus engine start-up. */
+export function sentenceTimeLimit(text: string): number {
+  return 6000 + text.length * 120;
 }

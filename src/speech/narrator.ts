@@ -40,7 +40,8 @@ export class Narrator implements SpeechOutput {
   /** Speak one piece. Resolves true if it was spoken to the end, false if cancelled. */
   say(text: string, signal?: AbortSignal): Promise<boolean> {
     return new Promise((resolve) => {
-      if (!this.synth) {
+      // No speech engine, or one with no voices installed: pace the story by reading time.
+      if (!this.synth || this.synth.getVoices().length === 0) {
         // No speech: wait roughly as long as reading takes so the flow still works.
         setTimeout(() => resolve(true), Math.min(8000, text.length * 55));
         return;
@@ -50,9 +51,18 @@ export class Narrator implements SpeechOutput {
       u.lang = this.lang;
       u.rate = this.rate;
       if (this.voice) u.voice = this.voice;
-      u.onend = () => resolve(true);
-      u.onerror = () => resolve(false);
-      signal?.addEventListener('abort', () => resolve(false), { once: true });
+      // Watchdog: some browsers drop the end event (long text, no audio device).
+      const watchdog = setTimeout(() => {
+        this.synth.cancel();
+        resolve(true);
+      }, 6000 + text.length * 120);
+      const done = (ok: boolean) => {
+        clearTimeout(watchdog);
+        resolve(ok);
+      };
+      u.onend = () => done(true);
+      u.onerror = () => done(false);
+      signal?.addEventListener('abort', () => done(false), { once: true });
       this.synth.speak(u);
     });
   }

@@ -11,7 +11,9 @@ export class SimWalkerSource implements WalkerSource {
   private route: LatLng[] = [];
   /** While this returns true, auto-walk waits (e.g. a story is playing). */
   pauseWhile: () => boolean = () => false;
-  private routeSpeed = 1.4 * 10;
+  /** "Walk the route" fast-forwards time 10×; the walker still reports a normal walking pace. */
+  private routeTimeScale = 10;
+  private walkingSpeed = 1.4;
   private routeActive = false;
   private timer: number | null = null;
   private listener: WalkerListener = () => {};
@@ -60,8 +62,10 @@ export class SimWalkerSource implements WalkerSource {
       return;
     }
     const d = distanceMeters(pos, this.target);
-    const speed = this.routeActive ? this.routeSpeed : this.speedMps;
-    const step = speed * dt;
+    // Route mode: move 10× faster in time, but report walking speed so intent, ETA and
+    // story length behave as they would for a real walker.
+    const speed = this.routeActive ? this.walkingSpeed : this.speedMps;
+    const step = (this.routeActive ? this.walkingSpeed * this.routeTimeScale : this.speedMps) * dt;
     const course = bearingDegrees(pos, this.target);
     const next = d <= step ? this.target : offset(pos, step, course);
     if (d <= step) {

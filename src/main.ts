@@ -1,6 +1,6 @@
 import './polyfills';
 import './style.css';
-import { angleDiff, compassName, offset, relativeDirection } from './geo/math';
+import { angleDiff, compassName, distanceMeters, offset, relativeDirection } from './geo/math';
 import { FusedWalkerSource } from './fusion/fusedSource';
 import { FusedLocation, isAndroidApp, isNativeApp, NativeSensors } from './sensors/nativeSensors';
 import { NativeVoice } from './speech/nativeVoice';
@@ -81,7 +81,12 @@ const player = new StoryPlayer(
       walkerIntent: intent.intent,
       directionNeutral: opts?.directionNeutral,
     }),
-  (id) => proximity.isInside(id),
+  // A queued place still plays if the walker is nearby (they may have stepped just past it).
+  (id) => {
+    if (proximity.isInside(id)) return true;
+    const loc = locations.find((l) => l.id === id);
+    return !!(loc && walker.position && distanceMeters(walker.position, loc) <= Math.max(loc.radiusMeters * 3, 60));
+  },
   {
     onStart(loc) {
       activeId = loc.id;
@@ -155,6 +160,17 @@ function onWalker(s: WalkerState): void {
   const nearby = proximity.nearby(s.position);
   for (const entered of proximity.update(s.position, s.accuracy)) {
     recorder?.app('arrival', { place: entered.location.id, distance: Math.round(entered.distance), prefetched: player.hasPrefetched(entered.location.id) });
+    // Reached the next place while the last one's story is still going: close that one
+    // in a sentence so the walker hears about where they are now, not where they were.
+    const playing = player.currentId;
+    const cur = playing && playing !== entered.location.id ? nearby.find((n) => n.location.id === playing) : undefined;
+    if (cur && (player.currentIntent === 'arrival' || player.currentIntent === 'deep-dive')) {
+      const ok = player.wrapUp(
+        buildStoryContext({ target: cur, intent: 'wrap-up', walker: s, nearby, locations, heardIds: player.visitedIds, style: settings.style, city, walkerIntent: intent.intent }),
+        { urgent: true },
+      );
+      if (ok) recorder?.app('wrap-up', { place: playing, reason: 'arrived-elsewhere', at: entered.location.id });
+    }
     player.enqueue(entered);
   }
   const heard = new Set(player.visitedIds);
@@ -326,6 +342,8 @@ function renderHud(s: WalkerState): void {
   $('hud-course').textContent = deg(s.course);
   $('hud-speed').textContent = s.speed === null ? '–' : `${(s.speed * 3.6).toFixed(1)} km/h`;
   $('hud-accuracy').textContent = s.accuracy === null ? '–' : `±${Math.round(s.accuracy)} m`;
+  $('hud-intent').textContent = intent.intent.summary;
+  $('hud-need').textContent = needLabel();
 }
 
 function renderCamera(m: CameraMode): void {
@@ -438,9 +456,6 @@ function renderFusion(): void {
     ? `${d.gnss.satellitesUsed}/${d.gnss.satellitesVisible} sats · ${d.gnss.dualFrequency === true ? 'dual-frequency' : d.gnss.dualFrequency === false ? 'single-frequency' : 'freq. unknown'}`
     : c?.platform === 'ios' ? 'iOS manages GNSS (L5 on supported iPhones)' : '–';
   $('hud-steps').textContent = `${d.steps} · ${d.cadence.toFixed(1)}/s · stride ${d.strideLength.toFixed(2)} m`;
-  const w = intent.intent;
-  $('hud-intent').textContent = w.summary;
-  $('hud-need').textContent = needLabel();
   if (recorder) $('hud-trip').textContent = `${recorder.log.events.length} events · ${Math.round(recorder.durationSeconds / 60)} min`;
   $('hud-headacc').textContent = `±${Math.round(d.headingStd)}°${d.magneticDisturbance ? ' · magnetic disturbance' : ''}${c?.gyroscope ? '' : ' · no gyro'}`;
 }

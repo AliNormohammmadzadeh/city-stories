@@ -250,6 +250,21 @@ describe('story player adapts', () => {
     expect(spoken[spoken.length - 1]).toBe('wrap-up kaiserdom 0.');
   });
 
+  it('wraps up a prefetched story too, even with asides arriving', async () => {
+    const gen = new SlowGenerator();
+    const { player, spoken, ended, target, nearby } = makePlayer(gen, 20);
+    player.prefetch(target);
+    await new Promise((r) => setTimeout(r, 60));
+    player.enqueue(target);
+    await until(() => spoken.length === 2);
+    const ctx = (intent: 'wrap-up' | 'motion') =>
+      buildStoryContext({ target, intent, walker: state(target.location, 0, 1), nearby, locations, heardIds: [], style, motion: { kind: 'turned', description: 'turned left' } });
+    expect(player.wrapUp(ctx('wrap-up'))).toBe(true);
+    player.interject(ctx('motion'));
+    await until(() => ended.length === 1);
+    expect(spoken.length).toBeLessThanOrEqual(5);
+  });
+
   it('moves on instead of getting stuck when the voice fails', async () => {
     const gen = new SlowGenerator();
     const ended: boolean[] = [];

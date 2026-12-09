@@ -88,3 +88,25 @@ When a story server is connected, logs are also uploaded every 2 minutes. Replay
 | No voice | Turn up media volume. Check Settings → System → Languages → Text-to-speech output has an English voice installed. |
 | "Could not reach that server" | Phone and laptop on the same Wi-Fi, server running (`npm run server`), and the address includes `http://` and the port `:8787`. |
 | Map is blank | The map tiles need internet (mobile data). |
+
+## What has been tested
+- **Unit tests** (`npm test`, 47 tests): fusion, intent, prompts, the story player (prefetch, wrap-up, deep dive, voice failures), trip record and replay, and the server.
+- **Android 11 emulator, Chrome 83 WebView** (an old WebView on purpose). The APK installs and opens with the street map. A GPS walk of all 8 stops ran through the native plugin: arrivals detected, stories started early (prefetched), previous stories wrapped up on arrival, and a deep dive played at the last stop. The trip log saved on the phone and was pulled with `adb`.
+  - Running it found and fixed:
+    - no voice on Android 11+;
+    - missing browser features in old WebViews;
+    - console flooding in debug builds;
+    - speed reading too high when the phone is busy;
+    - speed stuck at 0 without a step sensor;
+    - stories stuck on a voice that never reports "done";
+    - stops skipped while a long story played.
+- **Not tested yet**:
+  - a real phone outdoors, including dual-frequency GNSS, real step and gyro data, and audio through headphones;
+  - the AI providers with real API keys.
+  The field test in `docs/FIELD_TEST.md` covers these.
+
+### Testing on an emulator yourself
+Android Studio → Device Manager → a Pixel with a **Google APIs** image. Then:
+1. Install the APK with `adb install -r city-stories-debug.apk`.
+2. Simulate a walk with the emulator's **Extended controls → Location → Routes** (or `adb emu geo fix <lng> <lat>` once a second).
+3. The emulator has no step sensor, so tracking relies on GPS there.

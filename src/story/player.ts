@@ -213,9 +213,12 @@ export class StoryPlayer {
    * generating, and close with a short line instead of talking about a place
    * that is now behind them.
    */
-  wrapUp(closing: StoryContext): boolean {
+  wrapUp(closing: StoryContext, opts: { urgent?: boolean } = {}): boolean {
     const s = this.session;
-    if (!s || s.intent === 'wrap-up' || s.done && s.index >= s.sentences.length - 1) return false;
+    if (!s) return false;
+    // Urgent (the walker already reached the next place): cut the current sentence short too.
+    if (opts.urgent) this.narrator.stop();
+    if (s.intent === 'wrap-up' || (s.done && s.index >= s.sentences.length - 1)) return opts.urgent === true;
     s.producer.abort();
     s.sentences.length = Math.min(s.sentences.length, s.index + 1);
     s.done = true;
