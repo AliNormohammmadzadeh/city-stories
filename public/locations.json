@@ -1,0 +1,166 @@
+{
+  "_readme": "Frankfurt Altstadt test route, from Zara's 'City Stories - Frankfurt Altstadt Narrative Sources' document (Dec 7, 2026). Stops are in walking order. radiusMeters = how close the walker must be before the story starts; stops 6 and 7 are only 26 m apart, so their radii are small and the app plays one story at a time, nearest first. facts = short raw material for the story generator (accuracy not yet reviewed). sources = English pages to crawl later for richer content.",
+  "city": "Frankfurt am Main",
+  "locations": [
+    {
+      "id": "kleinmarkthalle",
+      "order": 1,
+      "name": "Kleinmarkthalle",
+      "lat": 50.112667,
+      "lng": 8.682885,
+      "radiusMeters": 40,
+      "category": "market",
+      "character": "Enclosed, busy indoor market. Start point.",
+      "facts": [
+        "The Kleinmarkthalle is Frankfurt's covered market hall, often called a piece of Frankfurt with heart.",
+        "Around 160 vendors sell fresh produce, cheese, meat and local specialities here.",
+        "It is a good place to hear the story of the frankfurter sausage."
+      ],
+      "sources": [
+        "https://www.visitfrankfurt.travel/en/poi/kleinmarkthalle",
+        "https://www.frankfurt-tipp.de/en/index/genuss/s/geniessertipp/the-kleinmarkthalle-a-piece-of-frankfurt-with-heart.html",
+        "https://www.gpsmycity.com/attractions/kleinmarkthalle-(small-market-hall)-55231.html"
+      ]
+    },
+    {
+      "id": "paulskirche",
+      "order": 2,
+      "name": "St. Paul's Church (Paulskirche)",
+      "lat": 50.111194,
+      "lng": 8.680757,
+      "radiusMeters": 40,
+      "category": "historic building",
+      "character": "Open plaza, historic and democracy theme.",
+      "facts": [
+        "In 1848 the Paulskirche hosted the Frankfurt National Assembly, the first freely elected parliament for all of Germany.",
+        "It is often called the cradle of German democracy.",
+        "Today it is used for ceremonies and events rather than church services."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/St._Paul%27s_Church,_Frankfurt_am_Main",
+        "https://frankfurt.de/english/discover-and-experience/sightseeing/historical-buildings/st-pauls-church",
+        "https://www.deutschland.de/en/topic/politics/st-pauls-church-in-frankfurt-i-the-history-of-german-democracy"
+      ]
+    },
+    {
+      "id": "kaiserdom",
+      "order": 3,
+      "name": "Frankfurt Cathedral (Kaiserdom St. Bartholomäus)",
+      "lat": 50.110663,
+      "lng": 8.68542,
+      "radiusMeters": 45,
+      "category": "cathedral",
+      "character": "Tall Gothic landmark, walk east.",
+      "facts": [
+        "The cathedral is dedicated to Saint Bartholomew and keeps a relic said to be part of his skull.",
+        "From 1356 the kings of the Holy Roman Empire were elected here, and from 1562 to 1792 emperors were crowned here.",
+        "Its Gothic tower can be climbed for a view over the old town and the river."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/Frankfurt_Cathedral",
+        "https://www.visitfrankfurt.travel/en/poi/kaiserdom-st-bartholomaeus-st-bartholomew-cathedral",
+        "https://aviewoncities.com/frankfurt/kaiserdom"
+      ]
+    },
+    {
+      "id": "dom-roemer-quartier",
+      "order": 4,
+      "name": "Dom-Römer-Quartier (New Frankfurt Old Town)",
+      "lat": 50.111291,
+      "lng": 8.683842,
+      "radiusMeters": 35,
+      "category": "quarter",
+      "character": "Narrow reconstructed medieval lanes.",
+      "facts": [
+        "This quarter between the cathedral and the Römer was rebuilt between 2012 and 2018.",
+        "Several historic half-timbered houses destroyed in the Second World War were reconstructed alongside new buildings in a traditional style.",
+        "The lanes follow the route once taken by coronation processions, from the cathedral to the Römer."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/New_Frankfurt_Old_Town",
+        "https://domroemer.de/node/425",
+        "https://www.archdaily.com/987963/the-story-behind-frankfurts-new-old-town-and-how-the-community-revived-its-medieval-identity"
+      ]
+    },
+    {
+      "id": "roemerberg",
+      "order": 5,
+      "name": "Römer and Römerberg",
+      "lat": 50.110581,
+      "lng": 8.681806,
+      "radiusMeters": 35,
+      "category": "square",
+      "character": "Main square, crowded, the heart of the old town.",
+      "facts": [
+        "The Römer has been Frankfurt's city hall for about six centuries.",
+        "The Römerberg square in front of it hosted coronation celebrations, fairs and today the Christmas market.",
+        "Much of the square was destroyed in the air raids of 1944 and rebuilt after the war."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/R%C3%B6merberg_(Frankfurt)",
+        "https://en.wikipedia.org/wiki/R%C3%B6mer",
+        "https://frankfurt.de/english/discover-and-experience/sightseeing/historical-buildings/roemer",
+        "https://aviewoncities.com/frankfurt/romerberg"
+      ]
+    },
+    {
+      "id": "alte-nikolaikirche",
+      "order": 6,
+      "name": "Old St. Nicholas Church (Alte Nikolaikirche)",
+      "lat": 50.109957,
+      "lng": 8.682375,
+      "radiusMeters": 15,
+      "category": "church",
+      "character": "Small quiet church on the square's edge.",
+      "facts": [
+        "This small medieval church was once the chapel of the imperial court.",
+        "Today it is a Lutheran church.",
+        "Its carillon of 47 bells plays over the Römerberg."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/Old_St._Nicholas_Church",
+        "https://frankfurt.de/english/discover-and-experience/sightseeing/online-city-tour/old-nikolai-church"
+      ]
+    },
+    {
+      "id": "historisches-museum",
+      "order": 7,
+      "name": "Historical Museum (Historisches Museum)",
+      "lat": 50.109759,
+      "lng": 8.682577,
+      "radiusMeters": 15,
+      "category": "museum",
+      "character": "Just before the river.",
+      "facts": [
+        "The Historical Museum was founded in 1878.",
+        "It includes the Saalhof, and its site brings together five buildings from eight centuries.",
+        "A highlight is the Treuner model of the old town as it looked before the war."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/Historical_Museum,_Frankfurt",
+        "https://historisches-museum-frankfurt.de/en/about-us/highlights",
+        "https://frankfurt.de/english/discover-and-experience/sightseeing/online-city-tour/historisches-museum-frankfurt"
+      ]
+    },
+    {
+      "id": "eiserner-steg",
+      "order": 8,
+      "name": "Eiserner Steg (Iron Bridge)",
+      "lat": 50.108111,
+      "lng": 8.682129,
+      "radiusMeters": 40,
+      "category": "bridge",
+      "character": "Open iron footbridge over the Main. Finale.",
+      "facts": [
+        "The Eiserner Steg is an iron footbridge over the river Main, first built in 1868 and 1869.",
+        "It was destroyed at the end of the Second World War and rebuilt in 1946.",
+        "Flood marks nearby show how high the river has risen, and the bridge offers a classic view of the skyline."
+      ],
+      "sources": [
+        "https://en.wikipedia.org/wiki/Eiserner_Steg",
+        "https://frankfurt.de/english/discover-and-experience/sightseeing/online-city-tour/iron-bridge",
+        "https://www.hmdb.org/m.asp?m=142278"
+      ]
+    }
+  ]
+}

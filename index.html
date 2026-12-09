@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1f2937" />
+    <link rel="icon" href="data:," />
+    <title>City Stories</title>
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <div id="start-overlay" class="overlay">
+      <div class="card">
+        <h1>City Stories</h1>
+        <p>Walk anywhere. When you get close to a marked place, you will hear its story.</p>
+        <button id="start-btn">Start walking</button>
+        <button id="sim-btn" class="secondary">Try simulation (desktop)</button>
+        <p class="hint">Allow location and motion access when asked. Turn your sound on.</p>
+      </div>
+    </div>
+
+    <div id="hud" class="hud hidden">
+      <div class="row"><span>Heading</span><strong id="hud-heading">–</strong></div>
+      <div class="row"><span>Walking</span><strong id="hud-course">–</strong></div>
+      <div class="row"><span>Speed</span><strong id="hud-speed">–</strong></div>
+      <div class="row"><span>Accuracy</span><strong id="hud-accuracy">–</strong></div>
+      <div class="row"><span>Nearest</span><strong id="hud-nearest">–</strong></div>
+    </div>
+
+    <div id="story-panel" class="story hidden">
+      <div class="story-head">
+        <strong id="story-title"></strong>
+        <button id="stop-btn" class="small">Stop</button>
+      </div>
+      <p id="story-text"></p>
+    </div>
+
+    <button id="center-btn" class="fab hidden" title="Follow me">◎</button>
+
+    <div id="sim-help" class="sim-help hidden">
+      Simulation: click the map to walk there. Arrow keys or WASD also move. Q / E turn your head.
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

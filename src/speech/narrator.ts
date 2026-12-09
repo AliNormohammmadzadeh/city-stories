@@ -1,0 +1,55 @@
+/**
+ * Speaks text with the browser's built-in speech (Web Speech API), English.
+ * Pieces are queued so a streaming story is spoken as it arrives.
+ */
+export class Narrator {
+  private voice: SpeechSynthesisVoice | null = null;
+  private synth = window.speechSynthesis;
+
+  constructor(private lang = 'en-US', private rate = 0.98) {
+    if (!this.synth) return;
+    const pick = () => {
+      const voices = this.synth.getVoices();
+      const en = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+      // Prefer higher-quality voices when the platform offers them.
+      this.voice =
+        en.find((v) => /natural|neural|premium|enhanced|google/i.test(v.name) && v.lang === this.lang) ??
+        en.find((v) => v.lang === this.lang) ??
+        en[0] ??
+        null;
+    };
+    pick();
+    this.synth.addEventListener?.('voiceschanged', pick);
+  }
+
+  get supported(): boolean {
+    return !!this.synth;
+  }
+
+  /** iOS only allows speech after a user tap; call this inside the Start button handler. */
+  unlock(): void {
+    if (!this.synth) return;
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    this.synth.speak(u);
+  }
+
+  /** Speak one piece; resolves when it finishes (or is cancelled). */
+  say(text: string, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      if (!this.synth || signal?.aborted) return resolve();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = this.lang;
+      u.rate = this.rate;
+      if (this.voice) u.voice = this.voice;
+      u.onend = () => resolve();
+      u.onerror = () => resolve();
+      signal?.addEventListener('abort', () => resolve(), { once: true });
+      this.synth.speak(u);
+    });
+  }
+
+  stop(): void {
+    this.synth?.cancel();
+  }
+}

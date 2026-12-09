@@ -1,0 +1,10 @@
+import { defineConfig } from 'vite';
+import basicSsl from '@vitejs/plugin-basic-ssl';
+
+// Phones only allow GPS and compass access over HTTPS, so the dev server
+// uses a self-signed certificate. Open https://<your-computer-ip>:5173 on
+// the phone and accept the certificate warning once.
+export default defineConfig({
+  plugins: [basicSsl()],
+  server: { host: true },
+});

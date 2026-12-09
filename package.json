@@ -1,0 +1,25 @@
+{
+  "name": "city-stories",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MVP: walk anywhere, and hear a spoken story when you get close to a marked location.",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^22.20.7",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "typescript": "~5.9",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}
