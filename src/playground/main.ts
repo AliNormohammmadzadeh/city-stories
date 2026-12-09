@@ -1,3 +1,4 @@
+import '../polyfills';
 import './playground.css';
 import { buildPrompt } from '../../shared/prompt';
 import type { ProviderInfo, RelDir, StoryIntent, StoryRequestContext, VoiceChoice } from '../../shared/types';

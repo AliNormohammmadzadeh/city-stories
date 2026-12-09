@@ -25,6 +25,7 @@ repositories {
 }
 
 dependencies {
-    implementation project(':capacitor-android')
+    implementation project(":capacitor-android")
+    implementation "androidx.appcompat:appcompat:${project.hasProperty("androidxAppCompatVersion") ? rootProject.ext.androidxAppCompatVersion : "1.7.0"}"
     implementation "com.google.android.gms:play-services-location:$playServicesLocationVersion"
 }

@@ -9,17 +9,25 @@ type Stamped<T> = T & { clockNow: number };
 interface FusedLocationPlugin {
   start(opts: { intervalMs?: number }): Promise<NativeStartResult>;
   stop(): Promise<void>;
+  /** Android only: TextToSpeech (WebView has no Web Speech API). */
+  speak(opts: { text: string; rate?: number }): Promise<{ completed: boolean }>;
+  stopSpeaking(): Promise<void>;
+  speechInfo(): Promise<{ ready: boolean; voice: string | null }>;
+  /** Android only: writes a file to Android/data/<app>/files/trips/. */
+  saveFile(opts: { name: string; data: string }): Promise<{ path: string }>;
   addListener(e: 'fix', cb: (d: Stamped<Partial<Fix> & { lat: number; lng: number; accuracy: number; t: number; source: Fix['source'] }>) => void): Promise<PluginListenerHandle>;
   addListener(e: 'heading', cb: (d: Stamped<{ heading: number; accuracy: number; t: number }>) => void): Promise<PluginListenerHandle>;
   addListener(e: 'motion', cb: (d: Stamped<{ samples: { t: number; yawRate: number; accV: number }[] }>) => void): Promise<PluginListenerHandle>;
   addListener(e: 'step', cb: (d: Stamped<{ t: number }>) => void): Promise<PluginListenerHandle>;
   addListener(e: 'gnss', cb: (d: GnssStatus) => void): Promise<PluginListenerHandle>;
+  addListener(e: 'provider', cb: (d: { fusedProvider: string }) => void): Promise<PluginListenerHandle>;
   addListener(e: 'error', cb: (d: { message: string }) => void): Promise<PluginListenerHandle>;
 }
 
 export const FusedLocation = registerPlugin<FusedLocationPlugin>('FusedLocation');
 
 export const isNativeApp = (): boolean => Capacitor.isNativePlatform();
+export const isAndroidApp = (): boolean => Capacitor.getPlatform() === 'android';
 
 /**
  * Sensors from the native plugin (plugins/capacitor-fused-location):
@@ -58,9 +66,14 @@ export class NativeSensors implements SensorSource {
         sink.gnss(g);
       }),
       await FusedLocation.addListener('error', (e) => console.warn('FusedLocation', e.message)),
+      // The plugin switched location source (e.g. fused location gave nothing, now raw GPS).
+      await FusedLocation.addListener('provider', (d) => {
+        if (caps) caps.fusedProvider = d.fusedProvider;
+      }),
     );
+    let caps: SensorCapabilities | null = null;
     const r = await FusedLocation.start({ intervalMs: 1000 });
-    return {
+    caps = {
       platform: r.platform,
       fusedProvider: r.fusedProvider,
       gyroscope: r.gyroscope,
@@ -68,6 +81,7 @@ export class NativeSensors implements SensorSource {
       stepEvents: r.stepEvents,
       dualFrequencyCapable: dual,
     };
+    return caps;
   }
 
   stop(): void {

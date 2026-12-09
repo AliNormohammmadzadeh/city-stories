@@ -13,7 +13,12 @@ import android.location.LocationManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Bundle;
 import android.os.SystemClock;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import android.view.WindowManager;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -30,8 +35,16 @@ import com.google.android.gms.location.LocationRequest;
 import com.google.android.gms.location.LocationResult;
 import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.Priority;
+import com.google.android.gms.common.ConnectionResult;
+import com.google.android.gms.common.GoogleApiAvailability;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -45,6 +58,9 @@ import java.util.Set;
  * - Gyro: TYPE_GYROSCOPE projected on gravity = yaw rate; TYPE_LINEAR_ACCELERATION on gravity = vertical accel.
  *   Sent in 100 ms batches to keep the JS bridge quiet.
  * - Steps: TYPE_STEP_DETECTOR events (one per step, low latency).
+ * - Falls back to the platform GPS + network providers on phones without Google Play services.
+ * - Speech: Android's TextToSpeech, because Android WebView has no Web Speech API.
+ * - Keeps the screen on while tracking, and saves trip logs to the app's files folder.
  */
 @CapacitorPlugin(
     name = "FusedLocation",
@@ -72,6 +88,34 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
     private JSArray batch = new JSArray();
     private boolean running = false;
     private Boolean dualFrequencySeen = null;
+    private android.location.LocationListener platformListener;
+    private String providerName = "Google Fused Location Provider (high accuracy)";
+    private long lastFixMs = 0;
+
+    @SuppressWarnings("MissingPermission")
+    private void startPlatformLocation(int interval, String name) {
+        if (platformListener != null || locationManager == null) return;
+        providerName = name;
+        if (fused != null && locationCallback != null) fused.removeLocationUpdates(locationCallback);
+        fused = null;
+        platformListener = this::emitFix;
+        try {
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, platformListener, Looper.getMainLooper());
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, interval, 0f, platformListener, Looper.getMainLooper());
+            }
+        } catch (SecurityException ignored) {}
+        JSObject d = new JSObject();
+        d.put("fusedProvider", providerName);
+        notifyListeners("provider", d);
+    }
+
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private final Map<String, PluginCall> pendingSpeech = new HashMap<>();
+    private int utteranceSeq = 0;
 
     private final Runnable flush = new Runnable() {
         @Override
@@ -116,6 +160,13 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
         running = true;
         int interval = call.getInt("intervalMs", 1000);
 
+        locationManager = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+        boolean hasPlay = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(ctx) == ConnectionResult.SUCCESS;
+        lastFixMs = 0;
+        if (!hasPlay) {
+            // No Google Play services (e.g. some Huawei phones): raw GPS + network location instead.
+            startPlatformLocation(interval, "Android GPS provider (no Google Play services)");
+        } else {
         fused = LocationServices.getFusedLocationProviderClient(ctx);
         LocationRequest req = new LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, interval)
             .setMinUpdateIntervalMillis(Math.max(200, interval / 2))
@@ -129,9 +180,18 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
                 for (Location loc : result.getLocations()) emitFix(loc);
             }
         };
-        fused.requestLocationUpdates(req, locationCallback, Looper.getMainLooper());
+        final int iv = interval;
+        fused.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+            .addOnFailureListener(err -> startPlatformLocation(iv, "Android GPS provider (fused location failed: " + err.getMessage() + ")"));
+        // Outdated or broken Play services can accept the request and never deliver.
+        // If nothing arrives in 20 s while GPS has fixes, switch to the GPS provider.
+        main.postDelayed(() -> {
+            if (running && lastFixMs == 0 && platformListener == null) startPlatformLocation(iv, "Android GPS provider (fused location gave no fixes)");
+        }, 20_000);
+        }
 
-        locationManager = (LocationManager) ctx.getSystemService(Context.LOCATION_SERVICE);
+        // A walking tour is used with the screen on; don't let the phone sleep mid-story.
+        getActivity().runOnUiThread(() -> getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
         gnssCallback = new GnssStatus.Callback() {
             @Override
             public void onSatelliteStatusChanged(GnssStatus status) {
@@ -162,7 +222,7 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
 
         JSObject ret = new JSObject();
         ret.put("platform", "android");
-        ret.put("fusedProvider", "Google Fused Location Provider (high accuracy)");
+        ret.put("fusedProvider", providerName);
         ret.put("gyroscope", gyro != null);
         ret.put("compass", rot != null);
         ret.put("stepEvents", stepOk);
@@ -174,6 +234,8 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
     public void stop(PluginCall call) {
         running = false;
         if (fused != null && locationCallback != null) fused.removeLocationUpdates(locationCallback);
+        if (locationManager != null && platformListener != null) locationManager.removeUpdates(platformListener);
+        getActivity().runOnUiThread(() -> getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
         if (locationManager != null && gnssCallback != null) locationManager.unregisterGnssStatusCallback(gnssCallback);
         if (sensors != null) sensors.unregisterListener(this);
         main.removeCallbacks(flush);
@@ -181,6 +243,7 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
     }
 
     private void emitFix(Location loc) {
+        lastFixMs = SystemClock.elapsedRealtime();
         JSObject d = new JSObject();
         d.put("lat", loc.getLatitude());
         d.put("lng", loc.getLongitude());
@@ -191,7 +254,7 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
         if (loc.hasBearingAccuracy()) d.put("courseAccuracy", loc.getBearingAccuracyDegrees());
         d.put("t", loc.getElapsedRealtimeNanos() / 1e6);
         d.put("clockNow", nowMs());
-        d.put("source", "android-fused");
+        d.put("source", fused != null ? "android-fused" : "android-gps");
         notifyListeners("fix", d);
         GeomagneticField f = new GeomagneticField((float) loc.getLatitude(), (float) loc.getLongitude(), (float) loc.getAltitude(), System.currentTimeMillis());
         declination = f.getDeclination();
@@ -230,6 +293,112 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
             case GnssStatus.CONSTELLATION_SBAS: return "SBAS";
             default: return "Other";
         }
+    }
+
+    // ---------------------------------------------------------------- speech
+
+    @Override
+    public void load() {
+        tts = new TextToSpeech(getContext(), status -> {
+            if (status != TextToSpeech.SUCCESS) return;
+            tts.setLanguage(Locale.US);
+            // Prefer a high-quality, offline English voice when the phone has one.
+            Voice best = null;
+            try {
+                for (Voice v : tts.getVoices()) {
+                    if (!v.getLocale().getLanguage().equals("en")) continue;
+                    if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                    if (best == null || score(v) > score(best)) best = v;
+                }
+            } catch (Exception ignored) {}
+            if (best != null) tts.setVoice(best);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) {}
+                @Override public void onDone(String id) { finishSpeech(id, true); }
+                @Override public void onError(String id) { finishSpeech(id, false); }
+                @Override public void onStop(String id, boolean interrupted) { finishSpeech(id, false); }
+            });
+            ttsReady = true;
+        });
+    }
+
+    private static int score(Voice v) {
+        int s = v.getQuality();
+        if (!v.isNetworkConnectionRequired()) s += 50;
+        if (v.getLocale().getCountry().equals("US")) s += 20;
+        return s;
+    }
+
+    private void finishSpeech(String id, boolean completed) {
+        PluginCall c;
+        synchronized (pendingSpeech) { c = pendingSpeech.remove(id); }
+        if (c == null) return;
+        JSObject r = new JSObject();
+        r.put("completed", completed);
+        c.resolve(r);
+    }
+
+    /** Speaks one sentence; resolves { completed } when it ends or is stopped. */
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        if (!ttsReady) {
+            call.reject("Speech engine not ready");
+            return;
+        }
+        String id = "cs-" + (++utteranceSeq);
+        synchronized (pendingSpeech) { pendingSpeech.put(id, call); }
+        Bundle params = new Bundle();
+        tts.setSpeechRate(call.getFloat("rate", 1.0f));
+        int res = tts.speak(text, TextToSpeech.QUEUE_ADD, params, id);
+        if (res != TextToSpeech.SUCCESS) finishSpeech(id, false);
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        if (tts != null) tts.stop();
+        // onStop isn't called on every Android version; resolve anything still waiting.
+        Map<String, PluginCall> left;
+        synchronized (pendingSpeech) { left = new HashMap<>(pendingSpeech); }
+        for (String id : left.keySet()) finishSpeech(id, false);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void speechInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("ready", ttsReady);
+        r.put("voice", ttsReady && tts.getVoice() != null ? tts.getVoice().getName() : null);
+        call.resolve(r);
+    }
+
+    // ---------------------------------------------------------------- files
+
+    /** Saves a text file (trip log) under Android/data/<app>/files/trips/ and returns its path. */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String name = call.getString("name", "trip.json").replaceAll("[^A-Za-z0-9._-]", "_");
+        String data = call.getString("data", "");
+        try {
+            File dir = getContext().getExternalFilesDir("trips");
+            if (dir == null) dir = new File(getContext().getFilesDir(), "trips");
+            if (!dir.exists() && !dir.mkdirs()) throw new Exception("Cannot create " + dir);
+            File f = new File(dir, name);
+            try (FileOutputStream out = new FileOutputStream(f)) {
+                out.write(data.getBytes(StandardCharsets.UTF_8));
+            }
+            JSObject r = new JSObject();
+            r.put("path", f.getAbsolutePath());
+            call.resolve(r);
+        } catch (Exception ex) {
+            call.reject("Could not save file: " + ex.getMessage());
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (tts != null) tts.shutdown();
+        super.handleOnDestroy();
     }
 
     @Override

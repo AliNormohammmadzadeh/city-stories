@@ -126,3 +126,24 @@ describe('step detector', () => {
     expect(d.cadence(10_000)).toBeGreaterThan(1.6);
   });
 });
+
+describe('sensor fusion without working step sensing', () => {
+  it('still tracks a walk from GPS alone (no false "standing still")', async () => {
+    const sensors = new FakeSensors();
+    const fused = new FusedWalkerSource(sensors);
+    let latest: WalkerState | null = null;
+    await fused.start((s) => (latest = s), { autoTick: false });
+    let p: LatLng = { lat: 50.1106, lng: 8.6818 };
+    for (let t = 0; t <= 20_000; t += 50) {
+      // Gyro and accelerometer report, but nothing that looks like a step (e.g. emulator, phone in a bag).
+      if (t % 100 === 0) sensors.sink.motion([{ t, yawRate: 0, accV: 0.003 }]);
+      if (t % 1000 === 0) {
+        p = offset(p, 1.4, 90);
+        fused.onFix({ ...p, accuracy: 3, speed: null, speedAccuracy: null, course: null, courseAccuracy: null, t, source: 'android-gps' });
+      }
+      fused.tick(t);
+    }
+    expect(latest!.speed!).toBeGreaterThan(0.9);
+    expect(latest!.course).not.toBeNull();
+  });
+});

@@ -3,6 +3,17 @@ import type { Map as MlMap } from 'maplibre-gl';
 /** Base style: OpenFreeMap Positron (free, no key). Restyled below into a warm "old town" look. */
 export const BASE_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 
+/**
+ * Used when the map tiles can't be loaded (no data connection, blocked host).
+ * The route, stops, your position and the stories all keep working; only the
+ * street map underneath is missing.
+ */
+export const OFFLINE_STYLE: import('maplibre-gl').StyleSpecification = {
+  version: 8,
+  sources: {},
+  layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#efe9df' } }],
+};
+
 export const palette = {
   ground: '#f2ede4',
   residential: '#ece5d9',
@@ -44,7 +55,7 @@ export function applyCityTheme(map: MlMap): void {
   // Replace flat buildings with soft 3D extrusions (visible when the map is tilted).
   if (map.getLayer('building')) map.setLayoutProperty('building', 'visibility', 'none');
   const firstSymbol = map.getStyle().layers?.find((l) => l.type === 'symbol')?.id;
-  if (!map.getLayer('building-3d')) {
+  if (!map.getLayer('building-3d') && map.getSource('openmaptiles')) {
     map.addLayer(
       {
         id: 'building-3d',

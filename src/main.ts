@@ -1,7 +1,9 @@
+import './polyfills';
 import './style.css';
 import { angleDiff, compassName, offset, relativeDirection } from './geo/math';
 import { FusedWalkerSource } from './fusion/fusedSource';
-import { isNativeApp, NativeSensors } from './sensors/nativeSensors';
+import { FusedLocation, isAndroidApp, isNativeApp, NativeSensors } from './sensors/nativeSensors';
+import { NativeVoice } from './speech/nativeVoice';
 import { WebSensors } from './sensors/webSensors';
 import { MotionDetector } from './geo/motion';
 import { emptyState, type WalkerSource, type WalkerState } from './geo/types';
@@ -11,7 +13,7 @@ import { ProximityEngine } from './proximity/engine';
 import { SimWalkerSource } from './sim/simSource';
 import type { MotionEvent, ProviderInfo } from '../shared/types';
 import type { NearbyLocation } from './proximity/engine';
-import { fetchProviders, uploadTrip } from './ai/api';
+import { fetchProviders, getServer, setServer, uploadTrip } from './ai/api';
 import { IntentEngine } from './intent/engine';
 import { parseTrip, TripRecorder } from './record/recorder';
 import { ReplaySensorSource } from './record/replaySource';
@@ -37,7 +39,8 @@ let settings: AiSettings = loadSettings();
 let providers: ProviderInfo[] = [];
 let serverOnline = false;
 const mapView = new MapView($('map'));
-const browserVoice = new Narrator('en-US');
+// Android's WebView can't speak, so the Android app uses the phone's TextToSpeech through the plugin.
+const browserVoice: SpeechOutput = isAndroidApp() ? new NativeVoice() : new Narrator('en-US');
 const proximity = new ProximityEngine([]);
 const intent = new IntentEngine();
 let recorder: TripRecorder | null = null;
@@ -393,7 +396,15 @@ $('replay-file').addEventListener('change', async (e) => {
 async function saveTrip(download: boolean): Promise<void> {
   if (!recorder) return toast('No trip is being recorded. Start walking first.');
   const json = recorder.toJSON();
-  if (download) {
+  if (download && isAndroidApp()) {
+    try {
+      const { path } = await FusedLocation.saveFile({ name: `city-stories-trip-${recorder.log.id}.json`, data: json });
+      $('hud-trip').textContent = `Saved: ${path}`;
+      if (!serverOnline) toast(`Trip saved on the phone: ${path}`);
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  } else if (download) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     a.download = `city-stories-trip-${recorder.log.id}.json`;
@@ -548,23 +559,35 @@ $('settings').addEventListener('click', (e) => {
   if (e.target === $('settings')) $('settings').classList.add('hidden');
 });
 
-fetchProviders(AbortSignal.timeout(4000))
-  .then((list) => {
-    providers = list;
-    serverOnline = true;
-  })
-  .catch(() => {
+/** Finds the story server. In the Android app with no server set, it stays offline (template + phone voice). */
+async function connectServer(): Promise<void> {
+  if (isNativeApp() && !getServer()) {
     providers = [];
     serverOnline = false;
-    if (settings.text.provider !== 'template' || settings.voice.provider !== 'browser') {
-      settings = { ...settings, text: DEFAULT_SETTINGS.text, voice: DEFAULT_SETTINGS.voice };
+  } else {
+    try {
+      providers = await fetchProviders(AbortSignal.timeout(4000));
+      serverOnline = true;
+    } catch {
+      providers = [];
+      serverOnline = false;
     }
-  })
-  .finally(() => {
-    player.setGenerator(currentGenerator());
-    player.setNarrator(currentVoice());
-    renderSettings();
-  });
+  }
+  if (!serverOnline && (settings.text.provider !== 'template' || settings.voice.provider !== 'browser')) {
+    settings = { ...settings, text: DEFAULT_SETTINGS.text, voice: DEFAULT_SETTINGS.voice };
+  }
+  player.setGenerator(currentGenerator());
+  player.setNarrator(currentVoice());
+  renderSettings();
+}
+$<HTMLInputElement>('set-server').value = getServer();
+$('set-server-btn').addEventListener('click', async () => {
+  setServer($<HTMLInputElement>('set-server').value);
+  $('settings-status').textContent = 'Connecting…';
+  await connectServer();
+  toast(serverOnline ? 'Connected to the story server.' : 'Could not reach that server. Using offline stories.');
+});
+void connectServer();
 
 loadRoute()
   .then(async (route) => {
@@ -587,3 +610,8 @@ const layoutObserver = new ResizeObserver(() => {
 });
 layoutObserver.observe($('sheet'));
 layoutObserver.observe($('top'));
+
+// Tell the walker when the street map couldn't load (stories and tracking still work).
+window.setTimeout(() => {
+  if (mapView.offline) toast('No connection for the street map. The route, stops and stories still work.');
+}, 13_000);

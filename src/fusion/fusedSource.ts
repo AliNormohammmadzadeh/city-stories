@@ -43,6 +43,7 @@ export class FusedWalkerSource implements WalkerSource {
   private lastMotionT = 0;
   private hasGyro = false;
   private motionSeen = false;
+  private gpsMovingAt = -Infinity;
   private opts: FusionOptions;
   private diag: FusionDiagnostics;
 
@@ -115,6 +116,7 @@ export class FusedWalkerSource implements WalkerSource {
       // Too many rejections in a row means we are the ones who are wrong: accept with inflated noise.
       if (this.diag.rejectedFixes % 3 === 0) this.pos.update2(0, x, y, r * 4);
     }
+    if ((f.speed ?? 0) > 0.7) this.gpsMovingAt = f.t;
     // GPS velocity when the receiver is confident (it is Doppler-based, very good when moving).
     if (f.speed !== null && f.course !== null && f.speed > 0.5) {
       const sa = f.speedAccuracy ?? 0.6;
@@ -156,8 +158,15 @@ export class FusedWalkerSource implements WalkerSource {
         const rad = (this.head.heading * Math.PI) / 180;
         this.pos.update2(2, v * Math.sin(rad), v * Math.cos(rad), 0.35 ** 2);
       }
-    } else if (sinceStep > 2000 && (this.motionSeen || this.diag.capabilities?.stepEvents)) {
+    } else if (
+      sinceStep > 2000 &&
+      this.steps.count > 0 &&
+      (this.motionSeen || this.diag.capabilities?.stepEvents) &&
+      now - this.gpsMovingAt > 3000
+    ) {
       // Standing still: hold position steady (stops GPS wander from looking like walking).
+      // Only once this phone has shown it can detect steps, and GPS doesn't say we're moving,
+      // so a phone whose step sensing never works still tracks a walk from GPS alone.
       this.pos.update2(2, 0, 0, 0.12 ** 2);
     }
 

@@ -5,7 +5,8 @@ import { circlePolygon } from '../geo/circle';
 import { angleDiff, distanceMeters, normalize, type LatLng } from '../geo/math';
 import type { WalkerState } from '../geo/types';
 import type { MarkedLocation } from '../locations/types';
-import { applyCityTheme, BASE_STYLE_URL, palette } from './mapStyle';
+import { needsWorkerPolyfills } from '../polyfills';
+import { OFFLINE_STYLE, applyCityTheme, BASE_STYLE_URL, palette } from './mapStyle';
 
 export type CameraMode = 'heading' | 'north' | 'free';
 
@@ -30,8 +31,19 @@ export class MapView {
   private target: { center: LatLng; bearing: number } | null = null;
   private onModeChange: (m: CameraMode) => void = () => {};
   private onMapClick: ((p: LatLng) => void) | null = null;
+  /** True when the street map couldn't load and a plain background is shown. */
+  offline = false;
+  /** Last data per overlay source, restored after a style swap. */
+  private sourceData: Record<string, GeoJSON.GeoJSON> = {};
+
+  private setSourceData(id: string, data: GeoJSON.GeoJSON): void {
+    this.sourceData[id] = data;
+    (this.map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
+  }
 
   constructor(el: HTMLElement) {
+    // MapLibre parses tiles in web workers, which don't see our page polyfills.
+    if (needsWorkerPolyfills) void maplibregl.importScriptInWorkers(new URL('worker-polyfills.js', location.href).href);
     this.map = new maplibregl.Map({
       container: el,
       style: BASE_STYLE_URL,
@@ -46,12 +58,41 @@ export class MapView {
     this.walkerEl.className = 'walker';
     this.walkerEl.innerHTML = '<div class="cone"></div><div class="pulse"></div><div class="dot"></div>';
 
-    this.ready = new Promise((resolve) => {
-      this.map.on('load', () => {
-        applyCityTheme(this.map);
-        this.addOverlayLayers();
-        resolve();
-      });
+    // Runs for the first style and again whenever the style is swapped (offline ↔ street map).
+    this.map.on('style.load', () => {
+      applyCityTheme(this.map);
+      if (!this.map.getSource('route')) this.addOverlayLayers();
+      for (const [id, data] of Object.entries(this.sourceData)) (this.map.getSource(id) as GeoJSONSource | undefined)?.setData(data);
+    });
+    this.ready = new Promise((resolve) => this.map.once('load', () => resolve()));
+
+    // No tiles (offline, blocked)? Fall back to a plain background so the route,
+    // stops and walker still show and the app keeps working.
+    let fellBack = false;
+    const fallback = () => {
+      if (fellBack || this.map.loaded()) return;
+      fellBack = true;
+      this.offline = true;
+      console.warn('Map tiles unreachable, using the offline map');
+      this.map.setStyle(OFFLINE_STYLE);
+      // Keep trying: bring the street map back as soon as the connection returns.
+      const retry = window.setInterval(async () => {
+        try {
+          const res = await fetch(BASE_STYLE_URL, { cache: 'no-store' });
+          if (!res.ok) return;
+          window.clearInterval(retry);
+          this.offline = false;
+          fellBack = false;
+          this.map.setStyle(BASE_STYLE_URL);
+        } catch {
+          /* still offline */
+        }
+      }, 30_000);
+    };
+    this.map.on('error', (e) => {
+      const msg = String((e as { error?: Error }).error?.message ?? '');
+      // Only the base style itself failing means "no map"; a missing tile now and then is normal.
+      if (/styles\/positron/.test(msg)) fallback();
     });
 
     // Any manual gesture releases the camera.
@@ -99,7 +140,7 @@ export class MapView {
     this.locations = locations;
     await this.ready;
     const route = locations.filter((l) => l.order !== undefined).sort((a, b) => a.order! - b.order!);
-    (this.map.getSource('route') as GeoJSONSource).setData({
+    this.setSourceData('route', {
       type: 'Feature',
       properties: {},
       geometry: { type: 'LineString', coordinates: route.map((l) => [l.lng, l.lat]) },
@@ -154,7 +195,7 @@ export class MapView {
 
     if (!this.map.isStyleLoaded()) return;
     if (s.accuracy !== null) {
-      (this.map.getSource('accuracy') as GeoJSONSource | undefined)?.setData({
+      this.setSourceData('accuracy', {
         type: 'Feature',
         properties: {},
         geometry: circlePolygon(p, Math.max(3, s.accuracy)),
@@ -163,7 +204,7 @@ export class MapView {
     const last = this.trail[this.trail.length - 1];
     if (!last || distanceMeters({ lng: last[0], lat: last[1] }, p) > 2) {
       this.trail.push([p.lng, p.lat]);
-      (this.map.getSource('trail') as GeoJSONSource | undefined)?.setData({
+      this.setSourceData('trail', {
         type: 'Feature',
         properties: {},
         geometry: { type: 'LineString', coordinates: this.trail },
@@ -250,9 +291,7 @@ export class MapView {
   }
 
   private renderZones(): void {
-    const src = this.map.getSource('zones') as GeoJSONSource | undefined;
-    if (!src) return;
-    src.setData({
+    this.setSourceData('zones', {
       type: 'FeatureCollection',
       features: this.locations.map((l) => ({
         type: 'Feature',

@@ -14,6 +14,8 @@ export default defineConfig({
   },
   preview: { proxy: { '/api': 'http://localhost:8787' } },
   build: {
+    // Older Android WebViews (Chrome 80+) still get modern syntax lowered.
+    target: ['es2020', 'chrome80', 'safari15'],
     rollupOptions: { input: { main: 'index.html', playground: 'playground.html' } },
   },
 });

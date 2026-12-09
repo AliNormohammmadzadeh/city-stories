@@ -1,7 +1,32 @@
 import type { ProviderInfo, StoryEvent, StoryRequestContext, TextModelChoice, VoiceChoice } from '../../shared/types';
 
 /** Browser client for the City Stories API server (keys live there, never here). */
-const BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+const SERVER_KEY = 'cityStories.server';
+let BASE = loadServer();
+
+function loadServer(): string {
+  try {
+    const saved = localStorage.getItem(SERVER_KEY);
+    if (saved !== null) return saved;
+  } catch {
+    /* no storage */
+  }
+  return (import.meta.env.VITE_API_BASE as string | undefined) ?? '';
+}
+
+/** Story server address: set in the app (saved on the phone), else VITE_API_BASE, else same origin. */
+export function getServer(): string {
+  return BASE;
+}
+
+export function setServer(url: string): void {
+  BASE = url.trim().replace(/\/+$/, '');
+  try {
+    localStorage.setItem(SERVER_KEY, BASE);
+  } catch {
+    /* no storage */
+  }
+}
 
 export async function fetchProviders(signal?: AbortSignal): Promise<ProviderInfo[]> {
   const res = await fetch(`${BASE}/api/providers`, { signal });

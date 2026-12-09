@@ -155,3 +155,6 @@ svg { display: block; }
 .hud-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
 .ghost.small { padding: 6px 10px; font-size: 12px; }
 .replay-link { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); text-decoration: underline; cursor: pointer; text-align: center; }
+
+.server-row { display: flex; gap: 8px; margin-top: 4px; }
+.server-row input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.15); font: inherit; background: #fff; }

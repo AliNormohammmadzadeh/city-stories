@@ -4,9 +4,17 @@ const config: CapacitorConfig = {
   appId: 'app.citystories.walk',
   appName: 'City Stories',
   webDir: 'dist',
+  // Capacitor logs every plugin event in debug builds. With sensors streaming at
+  // 10–50 Hz that floods the console and slows the app, so keep it off.
+  loggingBehavior: 'none',
   server: {
-    // The app loads its own files. Set CITY_STORIES_API to your story server for AI stories in the app.
     androidScheme: 'https',
+    // MVP testing: lets the app reach a story server on your laptop over plain http
+    // (e.g. http://192.168.1.20:8787). Use an https server for real field tests.
+    cleartext: true,
+  },
+  android: {
+    allowMixedContent: true,
   },
 };
 
