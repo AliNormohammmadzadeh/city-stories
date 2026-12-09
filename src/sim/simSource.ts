@@ -8,6 +8,11 @@ import { emptyState, type WalkerListener, type WalkerSource, type WalkerState } 
 export class SimWalkerSource implements WalkerSource {
   private state: WalkerState = emptyState();
   private target: LatLng | null = null;
+  private route: LatLng[] = [];
+  /** While this returns true, auto-walk waits (e.g. a story is playing). */
+  pauseWhile: () => boolean = () => false;
+  private routeSpeed = 1.4 * 10;
+  private routeActive = false;
   private timer: number | null = null;
   private listener: WalkerListener = () => {};
   private headOffset = 0; // where you look relative to where you walk
@@ -31,11 +36,22 @@ export class SimWalkerSource implements WalkerSource {
   }
 
   walkTo(p: LatLng): void {
+    this.route = [];
+    this.routeActive = false;
     this.target = p;
   }
 
+  /** Walks through the points in order, waiting at each one while pauseWhile() is true. */
+  walkRoute(points: LatLng[]): void {
+    this.route = [...points];
+    this.routeActive = true;
+    this.target = this.route.shift() ?? null;
+  }
+
+
   private tick(dt: number): void {
     const pos = this.state.position;
+    if (this.routeActive && this.pauseWhile()) return;
     if (!pos || !this.target) {
       if (this.state.speed) {
         this.state = { ...this.state, speed: 0 };
@@ -44,11 +60,15 @@ export class SimWalkerSource implements WalkerSource {
       return;
     }
     const d = distanceMeters(pos, this.target);
-    const step = this.speedMps * dt;
+    const speed = this.routeActive ? this.routeSpeed : this.speedMps;
+    const step = speed * dt;
     const course = bearingDegrees(pos, this.target);
     const next = d <= step ? this.target : offset(pos, step, course);
-    if (d <= step) this.target = null;
-    this.move(next, course, this.speedMps);
+    if (d <= step) {
+      this.target = this.route.shift() ?? null;
+      if (!this.target) this.routeActive = false;
+    }
+    this.move(next, course, speed);
   }
 
   private move(p: LatLng, course: number, speed: number): void {
@@ -71,6 +91,8 @@ export class SimWalkerSource implements WalkerSource {
     };
     if (e.key in dirs) {
       this.target = null;
+      this.route = [];
+      this.routeActive = false;
       this.move(offset(pos, 8, dirs[e.key]), dirs[e.key], this.speedMps);
       e.preventDefault();
     } else if (e.key === 'q' || e.key === 'e') {

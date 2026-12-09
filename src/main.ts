@@ -71,7 +71,7 @@ async function begin(source: WalkerSource, simulated: boolean): Promise<void> {
   try {
     await source.start(onWalker);
   } catch (err) {
-    alertBox((err as Error).message);
+    alertBox(`${(err as Error).message} If this page is embedded or opened over plain HTTP, location is blocked: use the simulation instead.`);
   }
 }
 
@@ -88,7 +88,13 @@ $('sim-btn').addEventListener('click', () => {
   const first = [...locations].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))[0];
   const start = first ? offset(first, 150, 0) : { lat: 50.1109, lng: 8.6821 };
   const sim = new SimWalkerSource(start);
+  sim.pauseWhile = () => player.busy;
   mapView.map.on('click', (e) => sim.walkTo({ lat: e.latlng.lat, lng: e.latlng.lng }));
+  $('autowalk-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const route = [...locations].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    sim.walkRoute(route.map((l) => ({ lat: l.lat, lng: l.lng })));
+  });
   void begin(sim, true);
 });
 

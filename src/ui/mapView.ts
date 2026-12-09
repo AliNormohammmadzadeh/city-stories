@@ -33,9 +33,18 @@ export class MapView {
       L.marker([loc.lat, loc.lng], {
         icon: L.divIcon({ className: 'place-pin', html: `<span>${loc.order ?? '★'}</span>`, iconSize: [26, 26] }),
       })
-        .bindTooltip(label)
+        .bindTooltip(label, { permanent: true, direction: 'right', offset: [12, 0], className: 'place-label' })
         .addTo(this.map);
       this.circles.set(loc.id, circle);
+    }
+    const route = locations.filter((l) => l.order !== undefined).sort((a, b) => a.order! - b.order!);
+    if (route.length > 1) {
+      L.polyline(route.map((l) => [l.lat, l.lng] as [number, number]), {
+        color: '#f59e0b',
+        weight: 2,
+        dashArray: '6 8',
+        opacity: 0.8,
+      }).addTo(this.map);
     }
     if (locations.length) {
       this.map.fitBounds(L.latLngBounds(locations.map((l) => [l.lat, l.lng] as [number, number])).pad(0.3));

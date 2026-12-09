@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; font-family: system-ui, -apple-system, sans-serif; color: #111827; }
-#map { position: fixed; inset: 0; }
+#map { position: fixed; inset: 0; background: #eef0e8; }
 .hidden { display: none !important; }
 
 button { font: inherit; border: 0; border-radius: 12px; padding: 14px 18px; background: #1f2937; color: white; cursor: pointer; }
@@ -12,8 +12,8 @@ button.small { padding: 6px 12px; font-size: 14px; }
 .card h1 { margin: 0; }
 .hint { font-size: 13px; color: #6b7280; margin: 0; }
 
-.hud { position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: 10px; z-index: 1000; background: rgba(255,255,255,0.93); border-radius: 12px; padding: 8px 12px; font-size: 13px; min-width: 210px; box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
-.hud .row { display: flex; justify-content: space-between; gap: 12px; }
+.hud { position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: 10px; z-index: 1000; background: rgba(255,255,255,0.93); border-radius: 12px; padding: 8px 12px; font-size: 13px; min-width: 250px; box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
+.hud .row { display: flex; justify-content: space-between; gap: 12px; white-space: nowrap; }
 .hud span { color: #6b7280; }
 
 .story { position: fixed; left: 10px; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 1000; background: white; border-radius: 16px; padding: 14px 16px; max-height: 40vh; overflow: auto; box-shadow: 0 4px 20px rgba(0,0,0,0.2); }
@@ -21,7 +21,7 @@ button.small { padding: 6px 12px; font-size: 14px; }
 .story p { margin: 8px 0 0; line-height: 1.45; }
 
 .fab { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 10px); z-index: 1000; width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 20px; }
-.sim-help { position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%); z-index: 1000; background: #fef3c7; padding: 6px 10px; border-radius: 8px; font-size: 12px; max-width: 320px; }
+.sim-help { display: flex; gap: 8px; align-items: center; position: fixed; top: calc(env(safe-area-inset-top) + 10px); left: 50%; transform: translateX(-50%); z-index: 1000; background: #fef3c7; padding: 6px 10px; border-radius: 8px; font-size: 12px; max-width: min(520px, 94vw); }
 @media (max-width: 700px) { .sim-help { top: auto; bottom: 45vh; } }
 
 .place-pin { background: #f59e0b; color: white; border-radius: 50%; border: 2px solid white; display: grid; place-items: center; font-weight: 700; font-size: 13px; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
@@ -29,3 +29,6 @@ button.small { padding: 6px 12px; font-size: 14px; }
 .walker { position: relative; width: 60px; height: 60px; }
 .walker .dot { position: absolute; left: 22px; top: 22px; width: 16px; height: 16px; border-radius: 50%; background: #2563eb; border: 3px solid white; box-shadow: 0 0 0 2px rgba(37,99,235,0.3); }
 .walker .cone { position: absolute; inset: 0; transform-origin: 50% 50%; background: conic-gradient(from -30deg at 50% 50%, rgba(37,99,235,0.35) 0deg 60deg, transparent 60deg); border-radius: 50%; transition: transform 0.2s linear; }
+
+.leaflet-tooltip.place-label { background: rgba(255,255,255,0.9); border: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.2); font-size: 11px; padding: 2px 6px; }
+.leaflet-tooltip.place-label::before { display: none; }

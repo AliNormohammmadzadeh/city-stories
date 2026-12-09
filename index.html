@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#1f2937" />
     <link rel="icon" href="data:," />
     <title>City Stories</title>
+    <meta name="claude:search" content="A map-based walking tour app demo. Walk a simulated route through marked stops and hear a short spoken English story when you reach each one. Shows your position, walking direction and view cone on a map with numbered stops and trigger circles. Similar to an audio guide or GPS tour app." />
   </head>
   <body>
     <div id="map"></div>
@@ -39,7 +40,8 @@
     <button id="center-btn" class="fab hidden" title="Follow me">◎</button>
 
     <div id="sim-help" class="sim-help hidden">
-      Simulation: click the map to walk there. Arrow keys or WASD also move. Q / E turn your head.
+      <span>Simulation: click the map to walk there. Arrow keys or WASD also move. Q / E turn your head.</span>
+      <button id="autowalk-btn" class="small">Auto-walk the route</button>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

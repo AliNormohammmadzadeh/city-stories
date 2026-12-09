@@ -5,6 +5,7 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 // uses a self-signed certificate. Open https://<your-computer-ip>:5173 on
 // the phone and accept the certificate warning once.
 export default defineConfig({
+  base: './', // relative paths so the build works from any folder or host
   plugins: [basicSsl()],
   server: { host: true },
 });
