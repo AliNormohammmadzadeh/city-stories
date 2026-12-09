@@ -34,17 +34,22 @@ export class Narrator {
     this.synth.speak(u);
   }
 
-  /** Speak one piece; resolves when it finishes (or is cancelled). */
-  say(text: string, signal?: AbortSignal): Promise<void> {
+  /** Speak one piece. Resolves true if it was spoken to the end, false if cancelled. */
+  say(text: string, signal?: AbortSignal): Promise<boolean> {
     return new Promise((resolve) => {
-      if (!this.synth || signal?.aborted) return resolve();
+      if (!this.synth) {
+        // No speech: wait roughly as long as reading takes so the flow still works.
+        setTimeout(() => resolve(true), Math.min(8000, text.length * 55));
+        return;
+      }
+      if (signal?.aborted) return resolve(false);
       const u = new SpeechSynthesisUtterance(text);
       u.lang = this.lang;
       u.rate = this.rate;
       if (this.voice) u.voice = this.voice;
-      u.onend = () => resolve();
-      u.onerror = () => resolve();
-      signal?.addEventListener('abort', () => resolve(), { once: true });
+      u.onend = () => resolve(true);
+      u.onerror = () => resolve(false);
+      signal?.addEventListener('abort', () => resolve(false), { once: true });
       this.synth.speak(u);
     });
   }

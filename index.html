@@ -3,46 +3,87 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#1f2937" />
+    <meta name="theme-color" content="#f2ede4" />
     <link rel="icon" href="data:," />
     <title>City Stories</title>
-    <meta name="claude:search" content="A map-based walking tour app demo. Walk a simulated route through marked stops and hear a short spoken English story when you reach each one. Shows your position, walking direction and view cone on a map with numbered stops and trigger circles. Similar to an audio guide or GPS tour app." />
+    <meta name="claude:search" content="A map-based walking tour app. Walk a route through numbered stops on a tilted 3D city map and hear a short spoken English story when you reach each one. Shows your position, walking direction and view cone, the next stop with distance and direction, and a story panel with pause and skip. Similar to an audio guide or GPS tour app." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="map"></div>
 
     <div id="start-overlay" class="overlay">
-      <div class="card">
+      <div class="start-card">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#b8432f"/><path d="M32 12l9 22-9-5-9 5z" fill="#fff"/><circle cx="32" cy="44" r="5" fill="#fff"/></svg>
+        </div>
         <h1>City Stories</h1>
-        <p>Walk anywhere. When you get close to a marked place, you will hear its story.</p>
-        <button id="start-btn">Start walking</button>
-        <button id="sim-btn" class="secondary">Try simulation (desktop)</button>
-        <p class="hint">Allow location and motion access when asked. Turn your sound on.</p>
+        <p class="lead">Walk anywhere. When you reach a marked place, its story starts playing.</p>
+        <p class="route-line" id="route-summary"></p>
+        <button id="start-btn" class="primary">Start walking</button>
+        <button id="sim-btn" class="ghost">Try the simulation</button>
+        <p class="hint">Allow location and motion access when asked, and turn your sound on.</p>
       </div>
+    </div>
+
+    <div id="top" class="top hidden">
+      <div id="next-card" class="next-card">
+        <div class="arrow-wrap"><svg id="next-arrow" class="arrow" viewBox="0 0 24 24"><path d="M12 3l7 17-7-4-7 4z"/></svg></div>
+        <div class="next-text">
+          <div class="next-label" id="next-label">Next stop</div>
+          <div class="next-name" id="next-name">–</div>
+          <div class="next-meta" id="next-meta"></div>
+        </div>
+      </div>
+      <div id="progress" class="progress" aria-label="Route progress"></div>
+    </div>
+
+    <div id="fabs" class="fabs hidden">
+      <button id="camera-btn" class="fab" title="Camera mode" aria-label="Camera mode">
+        <svg id="compass-icon" viewBox="0 0 24 24"><path d="M12 2l4 10h-8z" fill="#b8432f"/><path d="M12 22l-4-10h8z" fill="#9ca3af"/></svg>
+      </button>
+      <button id="debug-btn" class="fab small" title="Sensor details" aria-label="Sensor details">i</button>
     </div>
 
     <div id="hud" class="hud hidden">
-      <div class="row"><span>Heading</span><strong id="hud-heading">–</strong></div>
+      <div class="row"><span>Looking</span><strong id="hud-heading">–</strong></div>
       <div class="row"><span>Walking</span><strong id="hud-course">–</strong></div>
       <div class="row"><span>Speed</span><strong id="hud-speed">–</strong></div>
-      <div class="row"><span>Accuracy</span><strong id="hud-accuracy">–</strong></div>
-      <div class="row"><span>Nearest</span><strong id="hud-nearest">–</strong></div>
+      <div class="row"><span>GPS accuracy</span><strong id="hud-accuracy">–</strong></div>
+      <div class="row"><span>Camera</span><strong id="hud-camera">–</strong></div>
     </div>
 
-    <div id="story-panel" class="story hidden">
-      <div class="story-head">
-        <strong id="story-title"></strong>
-        <button id="stop-btn" class="small">Stop</button>
+    <div id="sheet" class="sheet hidden" data-status="idle">
+      <div class="grabber"></div>
+      <div class="sheet-idle" id="sheet-idle">
+        <strong>Keep walking</strong>
+        <span id="idle-hint">The story starts when you reach a stop.</span>
       </div>
-      <p id="story-text"></p>
+      <div class="sheet-story" id="sheet-story">
+        <div class="story-head">
+          <div class="badge" id="story-badge">1</div>
+          <div class="story-titles">
+            <div class="story-title" id="story-title"></div>
+            <div class="story-status" id="story-status"></div>
+          </div>
+        </div>
+        <div class="story-text" id="story-text"></div>
+        <div class="controls">
+          <button id="replay-btn" class="ctl" aria-label="Replay"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg></button>
+          <button id="play-btn" class="ctl main" aria-label="Pause"><svg viewBox="0 0 24 24"><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/><path class="i-play" d="M8 5v14l11-7z"/></svg></button>
+          <button id="skip-btn" class="ctl" aria-label="Skip"><svg viewBox="0 0 24 24"><path d="M6 6v12l8.5-6zM16 6h2v12h-2z"/></svg></button>
+        </div>
+      </div>
     </div>
 
-    <button id="center-btn" class="fab hidden" title="Follow me">◎</button>
-
-    <div id="sim-help" class="sim-help hidden">
-      <span>Simulation: click the map to walk there. Arrow keys or WASD also move. Q / E turn your head.</span>
-      <button id="autowalk-btn" class="small">Auto-walk the route</button>
+    <div id="sim-bar" class="sim-bar hidden">
+      <span>Simulation · tap the map to walk · arrows / WASD · Q E to look around</span>
+      <button id="autowalk-btn">Auto-walk route</button>
     </div>
+
+    <div id="toast" class="toast hidden"></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -7,7 +7,7 @@ The first test route is 8 stops in Frankfurt's Altstadt, from Kleinmarkthalle to
 ## Stack and why
 
 - **Mobile web app** (Vite + TypeScript, no framework). Runs in the phone's browser, so there is no app store step and you can test on the street the same day. It can be wrapped as a native app later (e.g. Capacitor) if background tracking is needed.
-- **Leaflet + OpenStreetMap** for the map. Free, no API key.
+- **MapLibre GL + OpenFreeMap** for the map: vector tiles, 3D buildings, rotates with your heading. Free, no API key. Style tweaks live in `src/ui/mapStyle.ts`.
 - **Geolocation API** for position, **DeviceOrientation** for the compass.
 - **Web Speech API** for text to speech. Built in and free; can be swapped for a cloud voice later.
 - **Vitest** for tests.
@@ -35,7 +35,7 @@ src/
   proximity/   decides when you "arrive" (radius, hysteresis, cooldown, GPS accuracy filter)
   story/       StoryGenerator interface, template stub, StoryPlayer (one story at a time, queue)
   speech/      Narrator: English text to speech, speaks story sentences as they arrive
-  ui/          Leaflet map: stops, trigger circles, you, your trail and view cone
+  ui/          MapLibre map (theme, 3D buildings, follow camera), stops, zones, trail, view cone
   main.ts      wiring
 ```
 
