@@ -297,10 +297,24 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
 
     // ---------------------------------------------------------------- speech
 
+    private int ttsAttempts = 0;
+    private String ttsError = null;
+
     @Override
     public void load() {
+        initTts();
+    }
+
+    private void initTts() {
+        ttsAttempts++;
         tts = new TextToSpeech(getContext(), status -> {
-            if (status != TextToSpeech.SUCCESS) return;
+            if (status != TextToSpeech.SUCCESS) {
+                ttsError = "TextToSpeech init failed (" + status + ")";
+                // Engines sometimes fail on the first try right after boot or install.
+                if (ttsAttempts < 3) main.postDelayed(this::initTts, 5000);
+                return;
+            }
+            ttsError = null;
             tts.setLanguage(Locale.US);
             // Prefer a high-quality, offline English voice when the phone has one.
             Voice best = null;
@@ -368,6 +382,7 @@ public class FusedLocationPlugin extends Plugin implements SensorEventListener {
     public void speechInfo(PluginCall call) {
         JSObject r = new JSObject();
         r.put("ready", ttsReady);
+        r.put("error", ttsError);
         r.put("voice", ttsReady && tts.getVoice() != null ? tts.getVoice().getName() : null);
         call.resolve(r);
     }

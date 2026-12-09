@@ -40,7 +40,11 @@ let providers: ProviderInfo[] = [];
 let serverOnline = false;
 const mapView = new MapView($('map'));
 // Android's WebView can't speak, so the Android app uses the phone's TextToSpeech through the plugin.
-const browserVoice: SpeechOutput = isAndroidApp() ? new NativeVoice() : new Narrator('en-US');
+const browserVoice: SpeechOutput = isAndroidApp()
+  ? new NativeVoice(0.98, () =>
+      toast('No text-to-speech voice is working on this phone. Install "Speech Services by Google" and an English voice, or connect the story server.'),
+    )
+  : new Narrator('en-US');
 const proximity = new ProximityEngine([]);
 const intent = new IntentEngine();
 let recorder: TripRecorder | null = null;

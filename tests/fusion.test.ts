@@ -147,3 +147,22 @@ describe('sensor fusion without working step sensing', () => {
     expect(latest!.course).not.toBeNull();
   });
 });
+
+describe('sensor fusion with late ticks', () => {
+  it('keeps the right speed when the phone only manages a tick every 2 s', async () => {
+    const sensors = new FakeSensors();
+    const fused = new FusedWalkerSource(sensors);
+    let latest: WalkerState | null = null;
+    await fused.start((s) => (latest = s), { autoTick: false });
+    let p: LatLng = { lat: 50.1136, lng: 8.687 };
+    for (let t = 0; t <= 60_000; t += 50) {
+      if (t % 1000 === 0) {
+        p = offset(p, 1.8, 180);
+        fused.onFix({ ...p, accuracy: 2, speed: null, speedAccuracy: null, course: null, courseAccuracy: null, t, source: 'android-gps' });
+      }
+      if (t % 2000 === 0) fused.tick(t); // busy phone: timers fire late
+    }
+    expect(latest!.speed!).toBeGreaterThan(1.5);
+    expect(latest!.speed!).toBeLessThan(2.1);
+  });
+});

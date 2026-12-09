@@ -109,6 +109,12 @@ export class FusedWalkerSource implements WalkerSource {
       this.pos.init(x, y, r);
       return;
     }
+    // Bring the filter up to the fix's time first, so the time between fixes is right
+    // even when the 50 ms ticks run late.
+    if (f.t > this.lastTick && this.lastTick > 0) {
+      this.pos.predict(Math.min((f.t - this.lastTick) / 1000, 30));
+      this.lastTick = f.t;
+    }
     // Gate obvious jumps (multipath in narrow streets): > 4σ away is ignored unless the filter is unsure.
     const d2 = this.pos.update2(0, x, y, r, 16);
     if (d2 > 16) {
@@ -139,7 +145,10 @@ export class FusedWalkerSource implements WalkerSource {
     const dt = (now - this.lastTick) / 1000;
     this.lastTick = now;
     if (!this.pos.initialized || !this.frame) return;
-    this.pos.predict(Math.min(dt, 0.5));
+    // Predict over the real elapsed time. Ticks can be late (busy phone, throttled
+    // timers); predicting less time than really passed makes GPS movement look
+    // faster than it is. Beyond 30 s the walker could have done anything.
+    this.pos.predict(Math.min(dt, 30));
 
     const cadence = this.steps.cadence(now);
     const sinceStep = this.steps.msSinceStep(now);

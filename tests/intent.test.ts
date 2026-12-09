@@ -250,6 +250,23 @@ describe('story player adapts', () => {
     expect(spoken[spoken.length - 1]).toBe('wrap-up kaiserdom 0.');
   });
 
+  it('moves on instead of getting stuck when the voice fails', async () => {
+    const gen = new SlowGenerator();
+    const ended: boolean[] = [];
+    const position = offset(byId('kaiserdom'), 10, 180);
+    const nearby = prox.nearby(position);
+    const player = new StoryPlayer(
+      gen,
+      { id: 'broken', unlock() {}, stop() {}, say: async () => false },
+      (target, intent, heardIds) => buildStoryContext({ target, intent, walker: state(position, 0, 1), nearby, locations, heardIds, style }),
+      () => true,
+      { onStart() {}, onProgress() {}, onStatus() {}, onEnd: (_l, completed) => ended.push(completed) },
+    );
+    player.enqueue(nearby.find((n) => n.location.id === 'kaiserdom')!);
+    await until(() => ended.length === 1);
+    expect(ended[0]).toBe(true);
+  });
+
   it('plays a deep dive for the same place after its story', async () => {
     const gen = new SlowGenerator();
     const { player, spoken, ended, target } = makePlayer(gen, 1);

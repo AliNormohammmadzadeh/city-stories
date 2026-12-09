@@ -316,6 +316,7 @@ export class StoryPlayer {
       }
     })();
 
+    let failures = 0;
     // Consumer: speak sentences in order.
     const waitForChange = () => new Promise<void>((r) => (wake = r));
     while (!s.abort.signal.aborted) {
@@ -339,7 +340,12 @@ export class StoryPlayer {
       const upcoming = s.sentences[s.index + 1];
       if (upcoming) this.narrator.prepare?.(upcoming);
       const spoken = await this.narrator.say(s.sentences[s.index], s.abort.signal);
-      if (spoken && !this.paused) s.index++;
+      // Paused: say the interrupted sentence again on resume. A failed sentence is
+      // skipped rather than retried forever.
+      if (!this.paused) {
+        if (!spoken && !s.abort.signal.aborted) failures++;
+        if (spoken || failures > 0) s.index++;
+      }
     }
 
     const completed = !s.abort.signal.aborted && !s.producer.signal.aborted;
