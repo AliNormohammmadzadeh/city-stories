@@ -16,7 +16,8 @@ The first test route is 8 stops in Frankfurt's Altstadt, from Kleinmarkthalle to
 
 ```bash
 npm install
-npm run dev        # https://localhost:5173 and https://<your-ip>:5173
+npm run dev        # app: https://localhost:5173 and https://<your-ip>:5173
+npm run server     # optional story server for AI text and voices (see below)
 npm test
 npm run build      # static files in dist/, host anywhere with HTTPS
 ```
@@ -28,21 +29,52 @@ Phones only give GPS and compass to **HTTPS** pages, so the dev server uses a se
 ## How it works
 
 ```
+shared/        code used by both app and server: prompt builder, story types, sentence splitter, offline template
+server/        story server (holds API keys): text, voice and live-voice providers behind one interface
+  providers/   text.ts (Claude, OpenAI, Gemini, template) · tts.ts (ElevenLabs, OpenAI, Gemini) · realtime.ts (OpenAI Realtime)
 src/
-  geo/         math (distance, bearing), live GPS + compass source, walking-direction estimator
+  geo/         math, live GPS + compass, walking-direction estimator, MotionDetector (turns, U-turns, stops, "heading to")
   sim/         desktop simulator (same interface as the live source)
   locations/   loads and validates public/locations.json
   proximity/   decides when you "arrive" (radius, hysteresis, cooldown, GPS accuracy filter)
-  story/       StoryGenerator interface, template stub, StoryPlayer (one story at a time, queue)
-  speech/      Narrator: English text to speech, speaks story sentences as they arrive
+  story/       StoryContext builder, StoryPlayer (one story at a time, queue, asides), template + remote generators
+  speech/      SpeechOutput: phone voice (Narrator) or AI voice from the server (ServerVoice, prefetches the next sentence)
+  ai/          API client and saved provider settings
   ui/          MapLibre map (theme, 3D buildings, follow camera), stops, zones, trail, view cone
+  playground/  side-by-side provider comparison + live voice test
   main.ts      wiring
 ```
 
 1. A `WalkerSource` (live sensors or the simulator) emits position, accuracy, speed, **course** (where you walk) and **heading** (where the phone points).
-2. `ProximityEngine` reports newly entered places. It ignores fixes worse than 50 m, needs you to go 1.5× the radius away before a place counts as left, and won't repeat a place within 10 minutes.
-3. `StoryPlayer` builds a `StoryContext` (place, distance, whether it is ahead / left / right / behind you, places already heard, next stop) and asks the `StoryGenerator` for sentences.
-4. `Narrator` speaks each sentence as soon as it arrives, so a streaming AI generator can start talking before the full story is written.
+2. `ProximityEngine` reports newly entered places (accuracy filter, enter/leave hysteresis, 10 minute cooldown).
+3. `MotionDetector` watches the walking direction using the compass while you move (reacts in about 1.5 s) and the GPS course as a check. A change only counts once it has held for 1.5 s, so glancing around doesn't trigger it. It reports `turned`, `reversed`, `stopped`, `started` and `heading-to` (which unheard place you are now walking towards).
+4. On arrival, `StoryPlayer` builds a `StoryContext` (place facts, where it is relative to you, nearby places with distance and direction, what you already heard, next stop, local time, tone and length) and asks the generator for sentences. Sentences are spoken as they arrive.
+5. On a turn, the app vibrates, shows it, switches the next-stop card to the place you are heading for, and (if "React when I change direction" is on) speaks a short aside: after the current sentence if a story is playing, or right away if not. At most one spoken reaction every 20 seconds.
+
+## AI providers
+
+Start the story server next to the app:
+
+```bash
+cp .env.example .env   # add the keys you have
+npm run server         # http://localhost:8787 (the app reaches it through /api)
+npm run dev            # app on https://localhost:5173, playground on /playground.html
+```
+
+| Kind | Providers | Where |
+| --- | --- | --- |
+| Story text | Anthropic Claude, OpenAI, Google Gemini, offline template | `server/providers/text.ts` |
+| Voice (TTS) | ElevenLabs, OpenAI, Google Gemini, phone's built-in voice | `server/providers/tts.ts`, `src/speech/` |
+| Live voice conversation | OpenAI Realtime (WebRTC) | `server/providers/realtime.ts`, `src/playground/main.ts` |
+
+- **Choosing in the app:** the gear button opens Story and voice settings: writer and model, voice and model, tone, length, and turn reactions. Choices are saved on the phone. Providers without a key show as "(no API key)".
+- **Comparing:** `/playground.html` sets up a moment (place, direction, distance, arriving / approaching / turned) and runs up to 4 lanes side by side, measuring time to first sentence, total time, word count and time to first sound. It shows the exact prompt every model receives. The live voice panel opens a real-time conversation that starts with the place's story and lets you interrupt with questions.
+- **Model names** change often. They live in `ai.config.json`; edit them there, no code change.
+- **Prompt:** `shared/prompt.ts`. Every text provider gets the same system and user prompt.
+- **Adding a provider:** add an adapter object to the matching `*Providers` map in `server/providers/`, an entry in `ai.config.json`, and its key name in `server/config.ts`.
+- **Safety net:** if the server or a provider fails before the first sentence, the app falls back to the offline template and the phone voice, and shows a short notice.
+
+Not yet verified against live APIs (no keys in the build environment): the Claude, OpenAI, Gemini, ElevenLabs and Realtime adapters compile against the current SDKs and follow their docs, but have not made a real call. The template provider, the server routes and the whole app flow are covered by tests and a simulated walk.
 
 ## Editing the locations
 
@@ -60,7 +92,7 @@ Edit `public/locations.json`. No rebuild is needed in dev; just reload. Each pla
 
 Stops 6 (Alte Nikolaikirche) and 7 (Historisches Museum) are only 26 m apart, so they have a 15 m radius. If both trigger, they play one after the other.
 
-## Plugging in AI story generation (later)
+## Writing your own story generator
 
 Implement the interface in `src/story/types.ts`:
 
@@ -71,7 +103,7 @@ export interface StoryGenerator {
 }
 ```
 
-Then return it from `createStoryGenerator()` in `src/story/index.ts` (selectable with `VITE_STORY_GENERATOR`). Keep API keys on a small backend, not in this browser app. The current `TemplateStoryGenerator` just speaks the facts with a direction-aware opening.
+Most new AI providers belong on the server (see AI providers above). A browser-side generator is only needed for something that must run on the device.
 
 ## Known limits of the MVP
 

@@ -2,7 +2,10 @@
  * Speaks text with the browser's built-in speech (Web Speech API), English.
  * Pieces are queued so a streaming story is spoken as it arrives.
  */
-export class Narrator {
+import type { SpeechOutput } from './types';
+
+export class Narrator implements SpeechOutput {
+  readonly id = 'browser';
   private voice: SpeechSynthesisVoice | null = null;
   private synth = window.speechSynthesis;
 

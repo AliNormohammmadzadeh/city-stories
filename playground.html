@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>City Stories playground</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  </head>
+  <body class="pg">
+    <header class="pg-head">
+      <h1>Story playground</h1>
+      <p>Set up a moment on the walk, then compare story writers and voices side by side. Time to first sentence and first sound are measured for each lane.</p>
+      <p id="pg-status" class="pg-status"></p>
+    </header>
+
+    <main class="pg-main">
+      <section class="pg-scene card">
+        <h2>The moment</h2>
+        <label>Place <select id="sc-place"></select></label>
+        <div class="row2">
+          <label>Situation
+            <select id="sc-intent">
+              <option value="arrival">Arriving (full story)</option>
+              <option value="teaser">Approaching (teaser)</option>
+              <option value="motion">Changed direction</option>
+            </select>
+          </label>
+          <label>Place is
+            <select id="sc-direction">
+              <option value="ahead">ahead</option>
+              <option value="left">on the left</option>
+              <option value="right">on the right</option>
+              <option value="behind">behind</option>
+            </select>
+          </label>
+        </div>
+        <label>Distance <span id="sc-distance-val"></span><input id="sc-distance" type="range" min="5" max="200" step="5" value="25" /></label>
+        <label id="sc-motion-wrap">What the walker just did <input id="sc-motion" type="text" value="turned left and is now walking towards the river" /></label>
+        <div class="row2">
+          <label>Tone
+            <select id="sc-tone">
+              <option value="warm">Warm guide</option>
+              <option value="playful">Playful</option>
+              <option value="historian">Historian</option>
+              <option value="calm">Calm audio guide</option>
+            </select>
+          </label>
+          <label>Length <span id="sc-length-val"></span><input id="sc-length" type="range" min="50" max="220" step="10" value="110" /></label>
+        </div>
+        <label class="check"><input id="sc-heard" type="checkbox" checked /> Walker already heard the earlier stops</label>
+        <details class="prompt">
+          <summary>Prompt sent to every model</summary>
+          <pre id="sc-prompt"></pre>
+          <button id="sc-copy" class="btn ghost">Copy prompt</button>
+        </details>
+      </section>
+
+      <section class="pg-lanes">
+        <div class="lanes-head">
+          <h2>Compare</h2>
+          <div class="lanes-actions">
+            <button id="add-lane" class="btn ghost">Add lane</button>
+            <button id="run-all" class="btn primary">Run all</button>
+          </div>
+        </div>
+        <div id="lanes" class="lanes"></div>
+      </section>
+
+      <section class="pg-live card">
+        <h2>Live voice conversation</h2>
+        <p class="muted">Talks to you in real time, starting with this place's story. You can interrupt and ask questions. Uses your microphone.</p>
+        <div class="row3">
+          <label>Provider <select id="rt-provider"></select></label>
+          <label>Model <select id="rt-model"></select></label>
+          <label>Voice <select id="rt-voice"></select></label>
+        </div>
+        <div class="live-actions">
+          <button id="rt-start" class="btn primary">Start live conversation</button>
+          <button id="rt-stop" class="btn ghost" disabled>Stop</button>
+          <span id="rt-state" class="muted"></span>
+        </div>
+        <div id="rt-log" class="live-log"></div>
+      </section>
+    </main>
+
+    <template id="lane-tpl">
+      <article class="lane card">
+        <div class="lane-top">
+          <strong class="lane-name"></strong>
+          <button class="lane-remove btn ghost small" aria-label="Remove lane">Remove</button>
+        </div>
+        <div class="row2">
+          <label>Story writer <select class="l-text"></select></label>
+          <label>Model <select class="l-text-model"></select></label>
+        </div>
+        <div class="row3">
+          <label>Voice <select class="l-voice"></select></label>
+          <label>Voice name <select class="l-voice-name"></select></label>
+          <label>Voice model <select class="l-voice-model"></select></label>
+        </div>
+        <label>Voice style (for voices that accept it) <input class="l-instructions" type="text" /></label>
+        <div class="lane-actions">
+          <button class="l-run btn primary">Write</button>
+          <button class="l-play btn ghost" disabled>Speak</button>
+          <button class="l-stop btn ghost" disabled>Stop</button>
+        </div>
+        <div class="metrics"><span class="m-first">First sentence –</span><span class="m-total">Total –</span><span class="m-words">– words</span><span class="m-audio">First sound –</span></div>
+        <div class="l-out story-out"></div>
+      </article>
+    </template>
+
+    <script type="module" src="/src/playground/main.ts"></script>
+  </body>
+</html>

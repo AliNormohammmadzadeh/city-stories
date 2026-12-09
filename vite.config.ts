@@ -7,5 +7,13 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 export default defineConfig({
   base: './', // relative paths so the build works from any folder or host
   plugins: [basicSsl()],
-  server: { host: true },
+  server: {
+    host: true,
+    // The story server (npm run server) holds the API keys; the app talks to it through /api.
+    proxy: { '/api': 'http://localhost:8787' },
+  },
+  preview: { proxy: { '/api': 'http://localhost:8787' } },
+  build: {
+    rollupOptions: { input: { main: 'index.html', playground: 'playground.html' } },
+  },
 });

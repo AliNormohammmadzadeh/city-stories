@@ -6,20 +6,26 @@
   "description": "MVP: walk anywhere, and hear a spoken story when you get close to a marked location.",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p tsconfig.server.json && vite build",
     "preview": "vite preview --host",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json",
+    "server": "tsx watch server/index.ts",
+    "start": "tsx server/index.ts"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
     "@types/node": "^22.20.7",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "tsx": "^4.23.15",
     "typescript": "~5.9",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "maplibre-gl": "^5.24.1"
+    "@anthropic-ai/sdk": "^1.18.0",
+    "@google/genai": "^3.8.0",
+    "maplibre-gl": "^5.24.1",
+    "openai": "^7.71.0"
   }
 }

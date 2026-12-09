@@ -37,6 +37,14 @@ export function parseLocations(raw: unknown): MarkedLocation[] {
   });
 }
 
+/** Loads the route file: an optional city name plus the locations. */
+export async function loadRoute(url = `${import.meta.env.BASE_URL}locations.json`): Promise<{ city?: string; locations: MarkedLocation[] }> {
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`);
+  const raw = await res.json();
+  return { city: typeof raw?.city === 'string' ? raw.city : undefined, locations: parseLocations(raw) };
+}
+
 export async function loadLocations(url = `${import.meta.env.BASE_URL}locations.json`): Promise<MarkedLocation[]> {
   const res = await fetch(url, { cache: 'no-cache' });
   if (!res.ok) throw new Error(`Could not load ${url} (${res.status})`);

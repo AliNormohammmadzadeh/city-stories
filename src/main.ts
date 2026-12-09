@@ -1,14 +1,24 @@
 import './style.css';
 import { angleDiff, compassName, offset, relativeDirection } from './geo/math';
 import { LiveWalkerSource } from './geo/liveSource';
+import { MotionDetector } from './geo/motion';
 import { emptyState, type WalkerSource, type WalkerState } from './geo/types';
-import { loadLocations } from './locations/loader';
+import { loadRoute } from './locations/loader';
 import type { MarkedLocation } from './locations/types';
 import { ProximityEngine } from './proximity/engine';
 import { SimWalkerSource } from './sim/simSource';
+import type { MotionEvent, ProviderInfo } from '../shared/types';
+import type { NearbyLocation } from './proximity/engine';
+import { fetchProviders } from './ai/api';
+import { DEFAULT_SETTINGS, DEFAULT_VOICE_INSTRUCTIONS, loadSettings, saveSettings, type AiSettings } from './ai/settings';
 import { Narrator } from './speech/narrator';
-import { createStoryGenerator } from './story';
+import { ServerVoice } from './speech/serverVoice';
+import type { SpeechOutput } from './speech/types';
+import { buildStoryContext } from './story/context';
 import { StoryPlayer, type PlayerStatus } from './story/player';
+import { RemoteStoryGenerator } from './story/remoteGenerator';
+import { TemplateStoryGenerator } from './story/templateGenerator';
+import type { StoryGenerator } from './story/types';
 import { MapView, type CameraMode } from './ui/mapView';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -16,15 +26,44 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 let locations: MarkedLocation[] = [];
 let walker: WalkerState = emptyState();
 let activeId: string | null = null;
+let city: string | undefined;
+let settings: AiSettings = loadSettings();
+let providers: ProviderInfo[] = [];
+let serverOnline = false;
 const mapView = new MapView($('map'));
-const narrator = new Narrator('en-US');
+const browserVoice = new Narrator('en-US');
 const proximity = new ProximityEngine([]);
 
+const reportAiError = (msg: string) => toast(`AI fell back to offline mode: ${msg}`);
+const remoteGenerator = new RemoteStoryGenerator(() => settings.text, reportAiError);
+const templateGenerator = new TemplateStoryGenerator();
+const serverVoice = new ServerVoice(
+  () => ({ ...settings.voice, instructions: settings.voice.instructions ?? DEFAULT_VOICE_INSTRUCTIONS }),
+  browserVoice,
+  reportAiError,
+);
+
+function currentGenerator(): StoryGenerator {
+  return serverOnline && settings.text.provider !== 'template' ? remoteGenerator : templateGenerator;
+}
+function currentVoice(): SpeechOutput {
+  return serverOnline && settings.voice.provider !== 'browser' ? serverVoice : browserVoice;
+}
+
 const player = new StoryPlayer(
-  createStoryGenerator(),
-  narrator,
-  () => locations,
-  () => walker,
+  currentGenerator(),
+  currentVoice(),
+  (target, intent, heardIds) =>
+    buildStoryContext({
+      target,
+      intent,
+      walker,
+      nearby: walker.position ? proximity.nearby(walker.position) : [],
+      locations,
+      heardIds,
+      style: settings.style,
+      city,
+    }),
   (id) => proximity.isInside(id),
   {
     onStart(loc) {
@@ -52,6 +91,9 @@ const player = new StoryPlayer(
     onStatus(status) {
       renderStatus(status);
     },
+    onAside(text) {
+      toast(text, 'aside');
+    },
     onEnd(loc) {
       activeId = null;
       mapView.setStopState(loc.id, 'visited');
@@ -69,20 +111,60 @@ function renderStatus(status: PlayerStatus): void {
   $('play-btn').setAttribute('aria-label', status === 'paused' ? 'Resume' : 'Pause');
 }
 
+const motion = new MotionDetector();
+/** Place the walker is currently heading to, if they left the planned route. */
+let aimedId: string | null = null;
+let lastSpokenMotion = 0;
+
 function onWalker(s: WalkerState): void {
   walker = s;
   mapView.updateWalker(s);
   renderHud(s);
   if (!s.position) return;
+  const nearby = proximity.nearby(s.position);
   for (const entered of proximity.update(s.position, s.accuracy)) player.enqueue(entered);
+  const ev = motion.update(s, nearby, new Set(player.visitedIds));
+  if (ev) onMotion(ev, nearby);
   renderNext();
 }
+
+function onMotion(ev: MotionEvent, nearby: NearbyLocation[]): void {
+  $('hud-motion').textContent = ev.description;
+  if (ev.kind === 'started' || ev.kind === 'stopped') return;
+  const towards = ev.towards ? locations.find((l) => l.name === ev.towards) ?? null : null;
+  if (towards) aimedId = towards.id;
+  navigator.vibrate?.(ev.kind === 'reversed' ? [30, 60, 30] : 30);
+  toast(capitalize(ev.description), 'motion');
+  // Speak a short reaction, at most every 20 s, and not about the place whose story is playing.
+  const target = nearby.find((n) => n.location.id === (towards?.id ?? nextStop()?.id));
+  if (!settings.motionReactions || !target || target.location.id === player.currentId) return;
+  if (Date.now() - lastSpokenMotion < 20_000) return;
+  lastSpokenMotion = Date.now();
+  player.interject(
+    buildStoryContext({
+      target,
+      intent: 'motion',
+      walker,
+      nearby,
+      locations,
+      heardIds: player.visitedIds,
+      style: settings.style,
+      city,
+      motion: ev,
+    }),
+  );
+}
+
+const capitalize = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** The stop to walk to next: lowest route order not yet heard (or the nearest unheard one). */
 function nextStop(): MarkedLocation | null {
   const heard = new Set(player.visitedIds);
   const left = locations.filter((l) => !heard.has(l.id) && l.id !== activeId);
   if (!left.length) return null;
+  // If the walker clearly headed for another place, follow them instead of insisting on the route.
+  const aimed = left.find((l) => l.id === aimedId);
+  if (aimed) return aimed;
   const ordered = left.filter((l) => l.order !== undefined).sort((a, b) => a.order! - b.order!);
   if (ordered.length) return ordered[0];
   if (!walker.position) return left[0];
@@ -104,7 +186,8 @@ function renderNext(): void {
     return;
   }
   $('next-card').classList.remove('done');
-  $('next-label').textContent = next.order !== undefined ? `Next stop · ${next.order} of ${locations.length}` : 'Nearest stop';
+  $('next-label').textContent =
+    next.id === aimedId ? 'You are heading to' : next.order !== undefined ? `Next stop · ${next.order} of ${locations.length}` : 'Nearest stop';
   $('next-name').textContent = next.name;
   if (!walker.position) return;
   const n = proximity.nearby(walker.position).find((x) => x.location.id === next.id)!;
@@ -152,16 +235,17 @@ mapView.map.on('rotate', () => {
 });
 
 let toastTimer = 0;
-function toast(msg: string): void {
+function toast(msg: string, kind: 'info' | 'motion' | 'aside' = 'info'): void {
   const t = $('toast');
   t.textContent = msg;
+  t.dataset.kind = kind;
   t.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => t.classList.add('hidden'), 3500);
 }
 
 async function begin(source: WalkerSource, simulated: boolean): Promise<void> {
-  narrator.unlock(); // must happen inside the tap on iOS
+  currentVoice().unlock(); // must happen inside the tap on iOS
   $('start-overlay').classList.add('hidden');
   for (const id of ['top', 'fabs', 'sheet']) $(id).classList.remove('hidden');
   if (simulated) $('sim-bar').classList.remove('hidden');
@@ -181,6 +265,7 @@ $('sim-btn').addEventListener('click', () => {
   const first = [...locations].sort((a, b) => (a.order ?? 0) - (b.order ?? 0))[0];
   const start = first ? offset(first, 150, 0) : { lat: 50.1109, lng: 8.6821 };
   const sim = new SimWalkerSource(start);
+  (window as unknown as { cityStoriesSim: SimWalkerSource }).cityStoriesSim = sim; // handy for testing
   sim.pauseWhile = () => player.busy;
   mapView.onClick((p) => sim.walkTo(p));
   $('autowalk-btn').addEventListener('click', () => {
@@ -197,9 +282,115 @@ $('replay-btn').addEventListener('click', () => player.replay());
 $('camera-btn').addEventListener('click', () => mapView.cycleMode());
 $('debug-btn').addEventListener('click', () => $('hud').classList.toggle('hidden'));
 
-loadLocations()
-  .then(async (locs) => {
+// ---- Story and voice settings ----
+const sel = (id: string) => $<HTMLSelectElement>(id);
+
+function fillSelect(el: HTMLSelectElement, items: { value: string; label: string; disabled?: boolean }[], value: string): void {
+  el.replaceChildren(
+    ...items.map((it) => {
+      const o = document.createElement('option');
+      o.value = it.value;
+      o.textContent = it.label;
+      o.disabled = !!it.disabled;
+      return o;
+    }),
+  );
+  el.value = items.some((i) => i.value === value && !i.disabled) ? value : items.find((i) => !i.disabled)?.value ?? '';
+}
+
+function offlineProviders(): ProviderInfo[] {
+  return [
+    { id: 'template', label: 'Template (no AI, offline)', kind: 'text', configured: true, models: ['facts'], defaultModel: 'facts' },
+    { id: 'browser', label: "Phone's built-in voice", kind: 'tts', configured: true, models: ['system'], voices: ['default'], defaultModel: 'system', defaultVoice: 'default' },
+  ];
+}
+
+function renderSettings(): void {
+  const list = providers.length ? providers : offlineProviders();
+  const texts = list.filter((p) => p.kind === 'text');
+  const voices = list.filter((p) => p.kind === 'tts');
+  const opt = (p: ProviderInfo) => ({ value: p.id, label: p.configured ? p.label : `${p.label} (no API key)`, disabled: !p.configured });
+  fillSelect(sel('set-text-provider'), texts.map(opt), settings.text.provider);
+  const tp = texts.find((p) => p.id === sel('set-text-provider').value);
+  fillSelect(sel('set-text-model'), (tp?.models ?? []).map((m) => ({ value: m, label: m })), settings.text.model || tp?.defaultModel || '');
+  fillSelect(sel('set-voice-provider'), voices.map(opt), settings.voice.provider);
+  const vp = voices.find((p) => p.id === sel('set-voice-provider').value);
+  fillSelect(sel('set-voice'), (vp?.voices ?? []).map((v) => ({ value: v, label: v })), settings.voice.voice || vp?.defaultVoice || '');
+  fillSelect(sel('set-voice-model'), (vp?.models ?? []).map((m) => ({ value: m, label: m })), settings.voice.model || vp?.defaultModel || '');
+  sel('set-tone').value = settings.style.tone;
+  $<HTMLInputElement>('set-length').value = String(settings.style.lengthWords);
+  $('set-length-val').textContent = `about ${settings.style.lengthWords} words`;
+  $<HTMLInputElement>('set-motion').checked = settings.motionReactions;
+  const ready = list.filter((p) => p.configured && p.id !== 'template' && p.id !== 'browser').length;
+  $('settings-status').textContent = serverOnline
+    ? `Connected to the story server · ${ready} AI provider${ready === 1 ? '' : 's'} ready`
+    : 'Offline: stories come from the facts list and the phone voice. Start the server for AI.';
+}
+
+function readSettings(): void {
+  settings = {
+    text: { provider: sel('set-text-provider').value, model: sel('set-text-model').value },
+    voice: { provider: sel('set-voice-provider').value, voice: sel('set-voice').value, model: sel('set-voice-model').value },
+    style: { tone: sel('set-tone').value as AiSettings['style']['tone'], lengthWords: Number($<HTMLInputElement>('set-length').value) },
+    motionReactions: $<HTMLInputElement>('set-motion').checked,
+  };
+  saveSettings(settings);
+  player.setGenerator(currentGenerator());
+  player.setNarrator(currentVoice());
+}
+
+for (const id of ['set-text-provider', 'set-voice-provider']) {
+  $(id).addEventListener('change', () => {
+    // A new provider starts on its own default model and voice.
+    if (id === 'set-text-provider') sel('set-text-model').value = '';
+    else sel('set-voice').value = sel('set-voice-model').value = '';
+    readSettings();
+    const p = providers.find((x) => x.id === sel(id).value && x.kind === (id === 'set-text-provider' ? 'text' : 'tts'));
+    if (p && id === 'set-text-provider') settings.text.model = p.defaultModel;
+    if (p && id === 'set-voice-provider') settings.voice = { provider: p.id, model: p.defaultModel, voice: p.defaultVoice ?? '' };
+    saveSettings(settings);
+    renderSettings();
+    readSettings();
+  });
+}
+for (const id of ['set-text-model', 'set-voice', 'set-voice-model', 'set-tone', 'set-length', 'set-motion']) {
+  $(id).addEventListener(id === 'set-length' ? 'input' : 'change', () => {
+    readSettings();
+    renderSettings();
+  });
+}
+$('settings-btn').addEventListener('click', () => {
+  renderSettings();
+  $('settings').classList.remove('hidden');
+});
+$('settings-close').addEventListener('click', () => $('settings').classList.add('hidden'));
+$('settings').addEventListener('click', (e) => {
+  if (e.target === $('settings')) $('settings').classList.add('hidden');
+});
+
+fetchProviders(AbortSignal.timeout(4000))
+  .then((list) => {
+    providers = list;
+    serverOnline = true;
+  })
+  .catch(() => {
+    providers = [];
+    serverOnline = false;
+    if (settings.text.provider !== 'template' || settings.voice.provider !== 'browser') {
+      settings = { ...settings, text: DEFAULT_SETTINGS.text, voice: DEFAULT_SETTINGS.voice };
+    }
+  })
+  .finally(() => {
+    player.setGenerator(currentGenerator());
+    player.setNarrator(currentVoice());
+    renderSettings();
+  });
+
+loadRoute()
+  .then(async (route) => {
+    const locs = route.locations;
     locations = locs;
+    city = route.city;
     proximity.setLocations(locs);
     $('route-summary').textContent = `${locs.length} stops · ${locs[0]?.name ?? ''} to ${locs[locs.length - 1]?.name ?? ''}`;
     await mapView.showLocations(locs);

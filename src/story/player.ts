@@ -1,9 +1,10 @@
-import { relativeDirection } from '../geo/math';
-import type { WalkerState } from '../geo/types';
+import type { StoryIntent } from '../../shared/types';
 import type { MarkedLocation } from '../locations/types';
 import type { NearbyLocation } from '../proximity/engine';
-import type { Narrator } from '../speech/narrator';
+import type { SpeechOutput } from '../speech/types';
 import type { StoryContext, StoryGenerator } from './types';
+
+export type ContextFactory = (target: NearbyLocation, intent: StoryIntent, heardIds: readonly string[]) => StoryContext;
 
 export type PlayerStatus = 'idle' | 'generating' | 'speaking' | 'paused';
 
@@ -13,6 +14,8 @@ export interface PlayerEvents {
   onProgress(sentences: string[], speakingIndex: number): void;
   onStatus(status: PlayerStatus): void;
   onEnd(location: MarkedLocation, completed: boolean): void;
+  /** A short spoken aside (e.g. reacting to a turn) is being said. */
+  onAside?(text: string): void;
 }
 
 /**
@@ -34,12 +37,13 @@ export class StoryPlayer {
   } | null = null;
   private paused = false;
   private lastPlayed: NearbyLocation | null = null;
+  private asides: StoryContext[] = [];
+  private asideAbort: AbortController | null = null;
 
   constructor(
     private generator: StoryGenerator,
-    private narrator: Narrator,
-    private allLocations: () => MarkedLocation[],
-    private walker: () => WalkerState,
+    private narrator: SpeechOutput,
+    private makeContext: ContextFactory,
     private stillNear: (id: string) => boolean,
     private events: PlayerEvents,
   ) {}
@@ -56,11 +60,55 @@ export class StoryPlayer {
     this.generator = g;
   }
 
+  setNarrator(n: SpeechOutput): void {
+    this.narrator.stop();
+    this.narrator = n;
+  }
+
+  /** Id of the place whose story is playing, if any. */
+  get currentId(): string | null {
+    return this.session?.location.id ?? null;
+  }
+
   enqueue(n: NearbyLocation): void {
     if (this.session?.location.id === n.location.id) return;
     if (this.queue.some((q) => q.location.id === n.location.id)) return;
     this.queue.push(n);
+    // Arriving somewhere beats a short aside.
+    this.asideAbort?.abort();
     if (!this.session) void this.playNext();
+  }
+
+  /**
+   * Say a short aside (e.g. a reaction to a turn). During a story it is
+   * spoken after the current sentence, then the story continues. Only the
+   * latest aside is kept: an old reaction is useless once you've moved on.
+   */
+  interject(ctx: StoryContext): void {
+    this.asides = [ctx];
+    if (this.session) return; // picked up by the story loop
+    if (this.asideAbort) return; // one is already playing; the newest waits
+    void this.playAsidesWhileIdle();
+  }
+
+  private async playAsidesWhileIdle(): Promise<void> {
+    const abort = new AbortController();
+    this.asideAbort = abort;
+    try {
+      while (this.asides.length && !abort.signal.aborted && !this.session) await this.speakAside(abort.signal);
+    } finally {
+      if (this.asideAbort === abort) this.asideAbort = null;
+    }
+  }
+
+  private async speakAside(signal: AbortSignal): Promise<void> {
+    const ctx = this.asides.shift();
+    if (!ctx) return;
+    for await (const text of this.generator.generate(ctx, signal)) {
+      if (signal.aborted) return;
+      this.events.onAside?.(text);
+      await this.narrator.say(text, signal);
+    }
   }
 
   pause(): void {
@@ -116,7 +164,7 @@ export class StoryPlayer {
     };
     this.session = s;
     this.lastPlayed = n;
-    const ctx = this.buildContext(n);
+    const ctx = this.makeContext(n, 'arrival', this.visited.filter((id) => id !== n.location.id));
     if (!this.visited.includes(n.location.id)) this.visited.push(n.location.id);
     this.events.onStart(n.location);
     this.events.onStatus('generating');
@@ -145,6 +193,10 @@ export class StoryPlayer {
         await waitForChange();
         continue;
       }
+      if (this.asides.length) {
+        await this.speakAside(s.abort.signal);
+        continue;
+      }
       if (s.index >= s.sentences.length) {
         if (s.done) break;
         this.events.onStatus('generating');
@@ -153,6 +205,9 @@ export class StoryPlayer {
       }
       this.events.onStatus('speaking');
       this.events.onProgress(s.sentences, s.index);
+      // Fetch the next sentence's audio while this one plays.
+      const upcoming = s.sentences[s.index + 1];
+      if (upcoming) this.narrator.prepare?.(upcoming);
       const spoken = await this.narrator.say(s.sentences[s.index], s.abort.signal);
       if (spoken && !this.paused) s.index++;
     }
@@ -162,29 +217,5 @@ export class StoryPlayer {
     this.events.onStatus('idle');
     this.events.onEnd(n.location, completed);
     await this.playNext();
-  }
-
-  private buildContext(n: NearbyLocation): StoryContext {
-    const w = this.walker();
-    const facing = w.heading ?? w.course;
-    const ordered = this.allLocations()
-      .filter((l) => l.order !== undefined)
-      .sort((a, b) => a.order! - b.order!);
-    const visitedSet = new Set([...this.visited, n.location.id]);
-    const nextLocation =
-      n.location.order !== undefined
-        ? ordered.find((l) => l.order! > n.location.order! && !visitedSet.has(l.id)) ?? null
-        : null;
-    return {
-      location: n.location,
-      distanceMeters: n.distance,
-      relativeDirection: facing === null ? null : relativeDirection(facing, n.bearing),
-      walkerHeading: w.heading,
-      walkerCourse: w.course,
-      visitedIds: this.visited.filter((id) => id !== n.location.id),
-      nextLocation,
-      language: 'en',
-      now: new Date(),
-    };
   }
 }

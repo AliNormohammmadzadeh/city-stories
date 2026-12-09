@@ -44,6 +44,9 @@
       <button id="camera-btn" class="fab" title="Camera mode" aria-label="Camera mode">
         <svg id="compass-icon" viewBox="0 0 24 24"><path d="M12 2l4 10h-8z" fill="#b8432f"/><path d="M12 22l-4-10h8z" fill="#9ca3af"/></svg>
       </button>
+      <button id="settings-btn" class="fab small" title="Story and voice settings" aria-label="Story and voice settings">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.8 7.8 0 000-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 00-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 00-1.7 1l-2.4-1-2 3.4 2 1.6a7.8 7.8 0 000 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 001.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 001.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z" transform="translate(-1 0)"/></svg>
+      </button>
       <button id="debug-btn" class="fab small" title="Sensor details" aria-label="Sensor details">i</button>
     </div>
 
@@ -53,6 +56,7 @@
       <div class="row"><span>Speed</span><strong id="hud-speed">–</strong></div>
       <div class="row"><span>GPS accuracy</span><strong id="hud-accuracy">–</strong></div>
       <div class="row"><span>Camera</span><strong id="hud-camera">–</strong></div>
+      <div class="row"><span>Last move</span><strong id="hud-motion">–</strong></div>
     </div>
 
     <div id="sheet" class="sheet hidden" data-status="idle">
@@ -81,6 +85,42 @@
     <div id="sim-bar" class="sim-bar hidden">
       <span>Simulation · tap the map to walk · arrows / WASD · Q E to look around</span>
       <button id="autowalk-btn">Auto-walk route</button>
+    </div>
+
+    <div id="settings" class="settings hidden" role="dialog" aria-label="Story and voice settings">
+      <div class="settings-card">
+        <div class="settings-head">
+          <strong>Story and voice</strong>
+          <button id="settings-close" class="ctl" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+        </div>
+        <p id="settings-status" class="settings-status"></p>
+        <label>Story writer
+          <select id="set-text-provider"></select>
+        </label>
+        <label>Model
+          <select id="set-text-model"></select>
+        </label>
+        <label>Voice
+          <select id="set-voice-provider"></select>
+        </label>
+        <div class="row2">
+          <label>Voice name <select id="set-voice"></select></label>
+          <label>Voice model <select id="set-voice-model"></select></label>
+        </div>
+        <label>Tone
+          <select id="set-tone">
+            <option value="warm">Warm guide</option>
+            <option value="playful">Playful</option>
+            <option value="historian">Historian</option>
+            <option value="calm">Calm audio guide</option>
+          </select>
+        </label>
+        <label>Story length <span id="set-length-val"></span>
+          <input id="set-length" type="range" min="50" max="220" step="10" />
+        </label>
+        <label class="check"><input id="set-motion" type="checkbox" /> React when I change direction</label>
+        <a class="playground-link" href="./playground.html" target="_blank" rel="noopener">Open the playground to compare providers</a>
+      </div>
     </div>
 
     <div id="toast" class="toast hidden"></div>

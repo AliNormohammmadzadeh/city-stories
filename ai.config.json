@@ -1,0 +1,42 @@
+{
+  "_readme": "Models and voices offered in the app and the playground. Model names change often: edit them here, no code change needed. API keys go in .env (see .env.example), never here.",
+  "text": {
+    "anthropic": { "label": "Anthropic Claude", "models": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], "default": "claude-opus-5-5" },
+    "openai": { "label": "OpenAI", "models": ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"], "default": "gpt-6.2-sol" },
+    "gemini": { "label": "Google Gemini", "models": ["gemini-3.8-flash", "gemini-3.5-flash-lite"], "default": "gemini-3.8-flash" },
+    "template": { "label": "Template (no AI, offline)", "models": ["facts"], "default": "facts" }
+  },
+  "tts": {
+    "elevenlabs": {
+      "label": "ElevenLabs",
+      "models": ["eleven_v4_turbo", "eleven_v4", "eleven_multilingual_v2"],
+      "default": "eleven_v4_turbo",
+      "voices": ["JBFqnCBsd6RMkjVDRZzb"],
+      "defaultVoice": "JBFqnCBsd6RMkjVDRZzb"
+    },
+    "openai": {
+      "label": "OpenAI TTS",
+      "models": ["gpt-4o-mini-tts"],
+      "default": "gpt-4o-mini-tts",
+      "voices": ["marin", "cedar", "coral", "sage", "verse", "ash", "ballad", "nova", "shimmer", "alloy", "echo", "fable", "onyx"],
+      "defaultVoice": "marin"
+    },
+    "gemini": {
+      "label": "Google Gemini TTS",
+      "models": ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"],
+      "default": "gemini-3.8-flash-tts",
+      "voices": ["Kore", "Puck", "Charon", "Aoede", "Fenrir", "Leda", "Orus", "Zephyr"],
+      "defaultVoice": "Kore"
+    },
+    "browser": { "label": "Phone's built-in voice (free, offline)", "models": ["system"], "default": "system", "voices": ["default"], "defaultVoice": "default" }
+  },
+  "realtime": {
+    "openai": {
+      "label": "OpenAI Realtime",
+      "models": ["gpt-realtime-2.1-mini", "gpt-realtime-2.1"],
+      "default": "gpt-realtime-2.1-mini",
+      "voices": ["marin", "cedar", "coral", "sage", "verse", "ash", "ballad", "alloy", "echo", "shimmer"],
+      "defaultVoice": "marin"
+    }
+  }
+}
