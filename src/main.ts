@@ -1,6 +1,8 @@
 import './style.css';
 import { angleDiff, compassName, offset, relativeDirection } from './geo/math';
-import { LiveWalkerSource } from './geo/liveSource';
+import { FusedWalkerSource } from './fusion/fusedSource';
+import { isNativeApp, NativeSensors } from './sensors/nativeSensors';
+import { WebSensors } from './sensors/webSensors';
 import { MotionDetector } from './geo/motion';
 import { emptyState, type WalkerSource, type WalkerState } from './geo/types';
 import { loadRoute } from './locations/loader';
@@ -9,7 +11,11 @@ import { ProximityEngine } from './proximity/engine';
 import { SimWalkerSource } from './sim/simSource';
 import type { MotionEvent, ProviderInfo } from '../shared/types';
 import type { NearbyLocation } from './proximity/engine';
-import { fetchProviders } from './ai/api';
+import { fetchProviders, uploadTrip } from './ai/api';
+import { IntentEngine } from './intent/engine';
+import { parseTrip, TripRecorder } from './record/recorder';
+import { ReplaySensorSource } from './record/replaySource';
+import type { SensorSource } from './sensors/types';
 import { DEFAULT_SETTINGS, DEFAULT_VOICE_INSTRUCTIONS, loadSettings, saveSettings, type AiSettings } from './ai/settings';
 import { Narrator } from './speech/narrator';
 import { ServerVoice } from './speech/serverVoice';
@@ -33,6 +39,8 @@ let serverOnline = false;
 const mapView = new MapView($('map'));
 const browserVoice = new Narrator('en-US');
 const proximity = new ProximityEngine([]);
+const intent = new IntentEngine();
+let recorder: TripRecorder | null = null;
 
 const reportAiError = (msg: string) => toast(`AI fell back to offline mode: ${msg}`);
 const remoteGenerator = new RemoteStoryGenerator(() => settings.text, reportAiError);
@@ -53,21 +61,24 @@ function currentVoice(): SpeechOutput {
 const player = new StoryPlayer(
   currentGenerator(),
   currentVoice(),
-  (target, intent, heardIds) =>
+  (target, storyIntent, heardIds, opts) =>
     buildStoryContext({
       target,
-      intent,
+      intent: storyIntent,
       walker,
       nearby: walker.position ? proximity.nearby(walker.position) : [],
       locations,
       heardIds,
       style: settings.style,
       city,
+      walkerIntent: intent.intent,
+      directionNeutral: opts?.directionNeutral,
     }),
   (id) => proximity.isInside(id),
   {
     onStart(loc) {
       activeId = loc.id;
+      recorder?.app('story-start', { place: loc.id, intent: player.currentIntent, need: needLabel() });
       $('sheet').classList.add('playing');
       $('story-badge').textContent = loc.order !== undefined ? String(loc.order) : '★';
       $('story-title').textContent = loc.name;
@@ -93,8 +104,17 @@ const player = new StoryPlayer(
     },
     onAside(text) {
       toast(text, 'aside');
+      recorder?.app('aside', { text });
     },
-    onEnd(loc) {
+    onPrefetch(loc) {
+      recorder?.app('prefetch', { place: loc.id, intent: intent.intent.summary });
+    },
+    onEnd(loc, completed) {
+      recorder?.app('story-end', { place: loc.id, completed });
+      if (completed) {
+        intent.noteStoryCompleted();
+        lastCompleted = { id: loc.id, at: performance.now() };
+      }
       activeId = null;
       mapView.setStopState(loc.id, 'visited');
       $('sheet').classList.remove('playing');
@@ -112,24 +132,99 @@ function renderStatus(status: PlayerStatus): void {
 }
 
 const motion = new MotionDetector();
+/** Last story that played to the end, for offering a deep dive to someone who stays. */
+let lastCompleted: { id: string; at: number } | null = null;
+const deepDived = new Set<string>();
 /** Place the walker is currently heading to, if they left the planned route. */
 let aimedId: string | null = null;
 let lastSpokenMotion = 0;
 
 function onWalker(s: WalkerState): void {
   walker = s;
+  recorder?.state(s);
   mapView.updateWalker(s);
   renderHud(s);
   if (!s.position) return;
   const nearby = proximity.nearby(s.position);
-  for (const entered of proximity.update(s.position, s.accuracy)) player.enqueue(entered);
-  const ev = motion.update(s, nearby, new Set(player.visitedIds));
+  for (const entered of proximity.update(s.position, s.accuracy)) {
+    recorder?.app('arrival', { place: entered.location.id, distance: Math.round(entered.distance), prefetched: player.hasPrefetched(entered.location.id) });
+    player.enqueue(entered);
+  }
+  const heard = new Set(player.visitedIds);
+  const ev = motion.update(s, nearby, heard);
   if (ev) onMotion(ev, nearby);
+  const insideId = nearby.find((n) => proximity.isInside(n.location.id))?.location.id ?? null;
+  const routeNext = locations.filter((l) => l.order !== undefined && !heard.has(l.id)).sort((a, b) => a.order! - b.order!)[0];
+  intent.update(s, nearby, { heard, routeNextId: routeNext?.id ?? null, insideId });
+  adaptToIntent(nearby, insideId);
   renderNext();
+}
+
+let lastIntentSummary = '';
+/**
+ * Acts on what the walker seems to want, as it changes:
+ * - likely to reach a place within a minute → generate its story now, so it starts instantly
+ * - walked away mid-story → finish the sentence and close in one line
+ * - stayed on after a story → offer a deeper one
+ */
+function adaptToIntent(nearby: NearbyLocation[], insideId: string | null): void {
+  const w = intent.intent;
+  if (w.summary !== lastIntentSummary) {
+    if (w.mode !== intentModeShown) recorder?.app('intent', { mode: w.mode, summary: w.summary, depth: w.depth });
+    intentModeShown = w.mode;
+    lastIntentSummary = w.summary;
+  }
+
+  const pre = intent.prefetchCandidate();
+  if (pre && !player.hasPrefetched(pre.id) && !player.visitedIds.includes(pre.id)) {
+    const n = nearby.find((x) => x.location.id === pre.id);
+    if (n) player.prefetch(n);
+  }
+
+  const playing = player.currentId;
+  const playingIntent = player.currentIntent;
+  if (playing && (playingIntent === 'arrival' || playingIntent === 'deep-dive')) {
+    const n = nearby.find((x) => x.location.id === playing);
+    const leaving = n && n.distance > n.location.radiusMeters * 2.5 + 20 && (walker.speed ?? 0) > 0.5;
+    if (n && leaving) {
+      const ok = player.wrapUp(
+        buildStoryContext({ target: n, intent: 'wrap-up', walker, nearby, locations, heardIds: player.visitedIds, style: settings.style, city, walkerIntent: w }),
+      );
+      if (ok) {
+        recorder?.app('wrap-up', { place: playing, distance: Math.round(n.distance) });
+        toast(`You're moving on, so I'll wrap up ${n.location.name}.`, 'motion');
+      }
+    }
+  }
+
+  if (
+    !player.busy &&
+    lastCompleted &&
+    insideId === lastCompleted.id &&
+    w.mode === 'lingering' &&
+    !deepDived.has(insideId) &&
+    performance.now() - lastCompleted.at > 15_000
+  ) {
+    const n = nearby.find((x) => x.location.id === insideId);
+    if (n && n.location.details) {
+      deepDived.add(insideId);
+      recorder?.app('deep-dive', { place: insideId });
+      toast(`You're taking your time here. A little more about ${n.location.name}…`, 'aside');
+      player.enqueue(n, 'deep-dive');
+    }
+  }
+}
+let intentModeShown = '';
+
+function needLabel(): string {
+  const w = intent.intent;
+  return `${w.depth}${w.focus.length ? ` · ${w.focus.join(', ')}` : ''}`;
 }
 
 function onMotion(ev: MotionEvent, nearby: NearbyLocation[]): void {
   $('hud-motion').textContent = ev.description;
+  intent.noteMotion(ev);
+  recorder?.app('motion', { kind: ev.kind, description: ev.description, towards: ev.towards });
   if (ev.kind === 'started' || ev.kind === 'stopped') return;
   const towards = ev.towards ? locations.find((l) => l.name === ev.towards) ?? null : null;
   if (towards) aimedId = towards.id;
@@ -151,6 +246,7 @@ function onMotion(ev: MotionEvent, nearby: NearbyLocation[]): void {
       style: settings.style,
       city,
       motion: ev,
+      walkerIntent: intent.intent,
     }),
   );
 }
@@ -258,7 +354,81 @@ async function begin(source: WalkerSource, simulated: boolean): Promise<void> {
   }
 }
 
-$('start-btn').addEventListener('click', () => begin(new LiveWalkerSource(), false));
+let fusedSource: FusedWalkerSource | null = null;
+function startFused(sensors: SensorSource, record: boolean): void {
+  if (record) {
+    recorder = new TripRecorder();
+    sensors = recorder.tap(sensors);
+    // Field tests: send the log to the story server every 2 minutes, so nothing is lost if the phone dies.
+    window.setInterval(() => void saveTrip(false), 120_000);
+  }
+  fusedSource = new FusedWalkerSource(sensors);
+  void begin(fusedSource, false);
+  window.setInterval(renderFusion, 500);
+}
+
+$('start-btn').addEventListener('click', () => {
+  // Native app: OS fused location (Core Location / Google Fused Location) + gyro + steps.
+  // Browser: Geolocation + DeviceMotion/Orientation. Both feed the same 20 Hz Kalman filter.
+  startFused(isNativeApp() ? new NativeSensors() : new WebSensors(), true);
+});
+
+$('replay-file').addEventListener('change', async (e) => {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  try {
+    const trip = parseTrip(JSON.parse(await file.text()));
+    const speed = Number(new URLSearchParams(location.search).get('replaySpeed') ?? 1);
+    const src = new ReplaySensorSource(trip, speed > 0 ? speed : 1);
+    src.onEnd = () => toast('Replay finished.');
+    startFused(src, false);
+    $('hud').classList.remove('hidden');
+    toast(`Replaying ${trip.id} (${Math.round(trip.events[trip.events.length - 1]?.t / 60000)} min)${speed !== 1 ? ` at ${speed}×` : ''}.`);
+  } catch (err) {
+    toast(`Could not replay: ${(err as Error).message}`);
+  }
+});
+
+/** Uploads the trip log to the server; with download=true also saves it on the phone/computer. */
+async function saveTrip(download: boolean): Promise<void> {
+  if (!recorder) return toast('No trip is being recorded. Start walking first.');
+  const json = recorder.toJSON();
+  if (download) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = `city-stories-trip-${recorder.log.id}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  }
+  if (!serverOnline) {
+    if (download) toast('Trip saved on this device. The story server is offline, so it was not uploaded.');
+    return;
+  }
+  try {
+    await uploadTrip(recorder.log.id, json);
+    $('hud-trip').textContent = `${recorder.log.events.length} events · uploaded ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    if (download) toast('Trip log saved and uploaded to the story server.');
+  } catch (err) {
+    if (download) toast((err as Error).message);
+  }
+}
+$('trip-export').addEventListener('click', () => void saveTrip(true));
+
+function renderFusion(): void {
+  const d = fusedSource?.diagnostics;
+  if (!d) return;
+  const c = d.capabilities;
+  $('hud-source').textContent = c ? `${c.platform} · ${c.fusedProvider}` : '–';
+  $('hud-gnss').textContent = d.gnss
+    ? `${d.gnss.satellitesUsed}/${d.gnss.satellitesVisible} sats · ${d.gnss.dualFrequency === true ? 'dual-frequency' : d.gnss.dualFrequency === false ? 'single-frequency' : 'freq. unknown'}`
+    : c?.platform === 'ios' ? 'iOS manages GNSS (L5 on supported iPhones)' : '–';
+  $('hud-steps').textContent = `${d.steps} · ${d.cadence.toFixed(1)}/s · stride ${d.strideLength.toFixed(2)} m`;
+  const w = intent.intent;
+  $('hud-intent').textContent = w.summary;
+  $('hud-need').textContent = needLabel();
+  if (recorder) $('hud-trip').textContent = `${recorder.log.events.length} events · ${Math.round(recorder.durationSeconds / 60)} min`;
+  $('hud-headacc').textContent = `±${Math.round(d.headingStd)}°${d.magneticDisturbance ? ' · magnetic disturbance' : ''}${c?.gyroscope ? '' : ' · no gyro'}`;
+}
 
 $('sim-btn').addEventListener('click', () => {
   // Start "anywhere": 150 m north of the first stop.
@@ -277,8 +447,18 @@ $('sim-btn').addEventListener('click', () => {
 });
 
 $('play-btn').addEventListener('click', () => ($('sheet').dataset.status === 'paused' ? player.resume() : player.pause()));
-$('skip-btn').addEventListener('click', () => player.skip());
-$('replay-btn').addEventListener('click', () => player.replay());
+$('skip-btn').addEventListener('click', () => {
+  if (player.busy) {
+    intent.noteSkip();
+    recorder?.app('skip', { place: player.currentId });
+  }
+  player.skip();
+});
+$('replay-btn').addEventListener('click', () => {
+  intent.noteWantsMore();
+  recorder?.app('replay');
+  player.replay();
+});
 $('camera-btn').addEventListener('click', () => mapView.cycleMode());
 $('debug-btn').addEventListener('click', () => $('hud').classList.toggle('hidden'));
 

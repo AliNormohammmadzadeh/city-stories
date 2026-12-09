@@ -1,4 +1,6 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join, resolve } from 'node:path';
 import { buildPrompt } from '../shared/prompt';
 import { toSentences } from '../shared/sentences';
 import type { StoryEvent, StoryRequestContext, TextModelChoice, VoiceChoice } from '../shared/types';
@@ -14,10 +16,26 @@ import { ttsProviders } from './providers/tts';
  *   POST /api/story              { context, text } → Server-Sent Events, one per sentence
  *   POST /api/tts                { text, voice } → audio
  *   POST /api/realtime/session   { context, provider, model, voice } → short-lived key for live voice
+ *   POST /api/trips/:id          field-test trip log → saved to TRIPS_DIR (default ./trips)
  */
 export function createHandler(cfg: AiConfig) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    // The native app loads from https://localhost (Android) or capacitor://localhost (iOS), so allow cross-origin calls.
+    const origin = req.headers.origin;
+    const allowed = (process.env.ALLOWED_ORIGINS ?? 'https://localhost,capacitor://localhost,http://localhost:5173,https://localhost:5173')
+      .split(',')
+      .map((o) => o.trim());
+    if (origin && (allowed.includes('*') || allowed.includes(origin))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Trip-Token');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      return void res.end();
+    }
     try {
       if (req.method === 'GET' && url.pathname === '/api/providers') return json(res, 200, providerList(cfg));
       if (req.method === 'POST' && url.pathname === '/api/prompt') {
@@ -27,6 +45,8 @@ export function createHandler(cfg: AiConfig) {
       if (req.method === 'POST' && url.pathname === '/api/story') return story(req, res, cfg);
       if (req.method === 'POST' && url.pathname === '/api/tts') return tts(req, res, cfg);
       if (req.method === 'POST' && url.pathname === '/api/realtime/session') return realtime(req, res, cfg);
+      const trip = url.pathname.match(/^\/api\/trips\/([A-Za-z0-9-]{8,80})$/);
+      if (req.method === 'POST' && trip) return saveTrip(req, res, trip[1]);
       json(res, 404, { error: 'Not found' });
     } catch (err) {
       console.error(err);
@@ -109,17 +129,28 @@ async function realtime(req: IncomingMessage, res: ServerResponse, cfg: AiConfig
   json(res, 200, await provider.createSession({ model: model || entry.default, voice: voice || entry.defaultVoice || '', instructions }));
 }
 
+async function saveTrip(req: IncomingMessage, res: ServerResponse, id: string): Promise<void> {
+  const token = process.env.TRIP_UPLOAD_TOKEN;
+  if (token && req.headers['x-trip-token'] !== token) return json(res, 401, { error: 'Bad trip token' });
+  const data = (await body(req, 40_000_000)) as { version?: number; events?: unknown };
+  if (data?.version !== 1 || !Array.isArray(data.events)) return json(res, 400, { error: 'Not a trip log' });
+  const dir = resolve(process.env.TRIPS_DIR ?? 'trips');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `${id}.json`), JSON.stringify(data));
+  json(res, 200, { saved: `${id}.json`, events: data.events.length });
+}
+
 function json(res: ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));
 }
 
-async function body(req: IncomingMessage): Promise<unknown> {
+async function body(req: IncomingMessage, maxBytes = 1_000_000): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > 1_000_000) throw new Error('Request too large');
+    if (size > maxBytes) throw new Error('Request too large');
     chunks.push(c as Buffer);
   }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};

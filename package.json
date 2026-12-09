@@ -14,6 +14,7 @@
     "start": "tsx server/index.ts"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^22.20.7",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
@@ -24,7 +25,12 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.1.1",
     "@google/genai": "^3.8.0",
+    "capacitor-fused-location": "file:plugins/capacitor-fused-location",
     "maplibre-gl": "^5.24.1",
     "openai": "^7.71.0"
   }

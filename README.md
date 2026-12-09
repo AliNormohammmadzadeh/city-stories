@@ -6,9 +6,10 @@ The first test route is 8 stops in Frankfurt's Altstadt, from Kleinmarkthalle to
 
 ## Stack and why
 
-- **Mobile web app** (Vite + TypeScript, no framework). Runs in the phone's browser, so there is no app store step and you can test on the street the same day. It can be wrapped as a native app later (e.g. Capacitor) if background tracking is needed.
+- **Mobile web app** (Vite + TypeScript, no framework) that also ships as a **native app** through Capacitor 9 (`android/`, iOS added on a Mac). The browser version is for quick tests; the native app is for field tests, because it gets the OS fused location and the raw gyroscope and step sensors.
 - **MapLibre GL + OpenFreeMap** for the map: vector tiles, 3D buildings, rotates with your heading. Free, no API key. Style tweaks live in `src/ui/mapStyle.ts`.
-- **Geolocation API** for position, **DeviceOrientation** for the compass.
+- **Location**: native plugin `plugins/capacitor-fused-location` uses Apple Core Location at `kCLLocationAccuracyBestForNavigation` and Google's Fused Location Provider at `PRIORITY_HIGH_ACCURACY`, plus gyroscope, compass and step events. In a browser it falls back to the Geolocation and DeviceMotion APIs.
+- **Sensor fusion** (`src/fusion/`): a Kalman filter blends GPS, steps and gyroscope into a smooth position and heading every 50 ms.
 - **Web Speech API** for text to speech. Built in and free; can be swapped for a cloud voice later.
 - **Vitest** for tests.
 
@@ -51,6 +52,45 @@ src/
 4. On arrival, `StoryPlayer` builds a `StoryContext` (place facts, where it is relative to you, nearby places with distance and direction, what you already heard, next stop, local time, tone and length) and asks the generator for sentences. Sentences are spoken as they arrive.
 5. On a turn, the app vibrates, shows it, switches the next-stop card to the place you are heading for, and (if "React when I change direction" is on) speaks a short aside: after the current sentence if a story is playing, or right away if not. At most one spoken reaction every 20 seconds.
 
+## Native app, fused location and sensor fusion
+
+**Location.** The app asks the operating system for its best fused fix. That is Core Location with `BestForNavigation` and the `.fitness` activity type on iPhone, and the Fused Location Provider at high accuracy (1 s) on Android. Dual-frequency GNSS (L1 + L5) is used automatically by phones that have it; apps can't switch it on. On Android the plugin reads `GnssStatus` and reports whether L5 satellites are being used (shown in the debug panel as "dual-frequency"). iOS doesn't expose satellite data, so it shows "iOS manages GNSS". Dual-frequency phones: Pixel 6 Pro / 7 and later, Galaxy S21 and later (most models), iPhone 14 Pro and later.
+
+**Fusion** (`src/fusion/fusedSource.ts`, ticks at 20 Hz):
+- Position and velocity: a 4-state Kalman filter in local metres. GPS corrects it about once a second, and fixes more than 4σ off (multipath jumps in narrow streets) are rejected. Between fixes, steps × stride along the heading move you forward. When no steps come for 2 s it holds you still, so you don't drift. Stride length is learned from GPS speed.
+- Heading: the gyroscope predicts the turn rate and the compass corrects it. The filter learns the gyro bias and trusts the compass less when it jumps (magnetic disturbance near metal and trams).
+- In a simulated test, the fused position is about 2 m off on average against about 10 m for raw GPS (`tests/fusion.test.ts`).
+
+**Build the Android app** (Capacitor CLI needs Node 24):
+
+```bash
+VITE_API_BASE=https://your-story-server.example npm run build
+npx -y -p node@24 node node_modules/@capacitor/cli/bin/capacitor sync android
+cd android && ./gradlew assembleDebug     # app/build/outputs/apk/debug/app-debug.apk
+```
+
+iOS needs a Mac with Xcode. See `docs/FIELD_TEST.md`.
+
+## Knowing what the walker wants
+
+`src/intent/engine.ts` reads the walker continuously and works out:
+- **Where they are heading.** It keeps a running probability for every unheard place, based on how well each lines up with the walking direction. Old evidence fades within about 8 s, so a turn changes the answer within seconds. The next route stop gets a small boost, and a place hidden behind a nearer one on the same line gets less (you'll reach the nearer one first). It also gives an ETA for each place.
+- **How they move**: heading-to, exploring, hurrying, standing, lingering (standing inside a place) or turning-back.
+- **What they look at**: the phone held on a place for 2 s while standing.
+- **What they like**: time spent at each kind of place, and whether they skip stories (they want less) or replay them (they want more).
+
+From that it decides what the next story needs: depth (brief, standard or deep), length, and which parts of the sight's background to lead with. That decision, plus a one-line summary, goes into every prompt under "What the walker seems to want".
+
+The app acts on it in real time (`adaptToIntent` in `src/main.ts`):
+- **Prefetch.** When a place is at least 60% likely and under a minute away, its story is generated now, without "left" or "right". On arrival a where-to-look line is spoken first and the story starts with no wait.
+- **Wrap-up.** If the walker walks away mid-story, the current sentence finishes and the story closes in one line.
+- **Deep dive.** If the walker stays at a place 15 s after its story ends, they get a deeper one (stories, people, details to look at).
+- **Turns.** These still get the short spoken reaction from round 2.
+
+## Trip recorder (field tests)
+
+Every walk with real sensors is recorded: raw fixes, compass, gyro and steps, GNSS status, the fused position 5 times a second, and every decision (arrival, prefetch, story start and end, turn, intent change, skip, wrap-up, deep dive). The log uploads to the story server every 2 minutes (`POST /api/trips/:id`, saved in `TRIPS_DIR`, default `./trips`). You can also save it from the debug panel. To re-run a walk at your desk through the same filter and story logic, use **Replay a recorded walk** on the start screen; add `?replaySpeed=4` to the URL to run it faster.
+
 ## AI providers
 
 Start the story server next to the app:
@@ -89,6 +129,7 @@ Edit `public/locations.json`. No rebuild is needed in dev; just reload. Each pla
 | `category`, `character` | no | what kind of place and its mood, used for narration |
 | `facts` | no | short statements the story is built from |
 | `sources` | no | pages to crawl later for richer content |
+| `details` | no | researched background: `summary`, `timeline` [{year, event}], `architecture`, `people`, `stories`, `highlights`, `lookFor`, `practical` {visitMinutes, notes}, `sourceNotes`. Prompts pick sections by what the walker needs (`shared/details.ts`). |
 
 Stops 6 (Alte Nikolaikirche) and 7 (Historisches Museum) are only 26 m apart, so they have a 15 m radius. If both trigger, they play one after the other.
 
@@ -107,6 +148,8 @@ Most new AI providers belong on the server (see AI providers above). A browser-s
 
 ## Known limits of the MVP
 
-- The browser stops tracking when the screen locks or the app is in the background. Keep the screen on while walking. A native wrapper fixes this.
+- The browser version stops tracking when the screen locks. The native app keeps working in the foreground, but background tracking isn't enabled yet, so keep the screen on.
+- The iOS plugin code has not been compiled yet (that needs a Mac). The Android plugin builds.
+- Intent thresholds (60% / 60 s prefetch, 15 s linger, 2.5× radius wrap-up) are first guesses. Tune them from field-test trip logs.
 - Compass quality varies by phone; if there is none, the walking direction is used instead.
 - Voices depend on the phone's installed English voices.

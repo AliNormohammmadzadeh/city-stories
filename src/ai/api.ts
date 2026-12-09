@@ -87,3 +87,15 @@ function parseError(text: string): string | null {
     return null;
   }
 }
+
+/** Uploads a field-test trip log to the story server (saved under trips/ there). */
+export async function uploadTrip(id: string, json: string, signal?: AbortSignal): Promise<void> {
+  const token = import.meta.env.VITE_TRIP_UPLOAD_TOKEN as string | undefined;
+  const res = await fetch(`${BASE}/api/trips/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { 'X-Trip-Token': token } : {}) },
+    body: json,
+    signal,
+  });
+  if (!res.ok) throw new Error(`Trip upload failed (${res.status})`);
+}

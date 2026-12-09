@@ -1,0 +1,11 @@
+{
+  "name": "capacitor-fused-location",
+  "version": "0.1.0",
+  "description": "City Stories: best-accuracy OS location (Core Location / Fused Location Provider), compass, gyro, steps and GNSS status for sensor fusion.",
+  "license": "UNLICENSED",
+  "author": "City Stories",
+  "private": true,
+  "files": ["android/src/main/", "android/build.gradle", "ios/Sources", "Package.swift", "CapacitorFusedLocation.podspec"],
+  "capacitor": { "ios": { "src": "ios" }, "android": { "src": "android" } },
+  "peerDependencies": { "@capacitor/core": "^9.0.0" }
+}

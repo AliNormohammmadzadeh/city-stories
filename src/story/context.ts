@@ -1,4 +1,4 @@
-import type { MotionEvent, StoryIntent, StoryStyle } from '../../shared/types';
+import type { MotionEvent, StoryIntent, StoryStyle, WalkerIntent } from '../../shared/types';
 import { compassName, relativeDirection } from '../geo/math';
 import type { WalkerState } from '../geo/types';
 import type { MarkedLocation } from '../locations/types';
@@ -16,6 +16,9 @@ export interface ContextInput {
   style: StoryStyle;
   city?: string;
   motion?: MotionEvent;
+  walkerIntent?: WalkerIntent;
+  /** Generated ahead of arrival, so leave out "on your left" and similar. */
+  directionNeutral?: boolean;
   now?: Date;
 }
 
@@ -32,7 +35,7 @@ export function buildStoryContext(i: ContextInput): StoryContext {
     location: loc,
     intent: i.intent,
     city: i.city,
-    place: { id: loc.id, name: loc.name, category: loc.category, character: loc.character, facts: loc.facts },
+    place: { id: loc.id, name: loc.name, category: loc.category, character: loc.character, facts: loc.facts, details: loc.details },
     distanceMeters: i.target.distance,
     direction: facing === null ? null : relativeDirection(facing, i.target.bearing),
     facingCompass: w.heading === null ? null : compassName(w.heading),
@@ -50,6 +53,8 @@ export function buildStoryContext(i: ContextInput): StoryContext {
     heardNames: i.locations.filter((l) => heard.has(l.id) && l.id !== loc.id).map((l) => l.name),
     nextStopName: next?.name ?? null,
     motion: i.motion,
+    walkerIntent: i.walkerIntent,
+    directionNeutral: i.directionNeutral || undefined,
     localTime: (i.now ?? new Date()).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
     style: i.style,
   };

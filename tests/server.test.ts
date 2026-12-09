@@ -81,3 +81,17 @@ describe('API server', () => {
     expect(wav.length).toBe(524);
   });
 });
+
+describe('trip upload', () => {
+  it('saves a field-test trip log and rejects anything else', async () => {
+    const { mkdtempSync, readFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(`${tmpdir()}/trips-`);
+    process.env.TRIPS_DIR = dir;
+    const ok = await post('/api/trips/2026-12-09-test01', { version: 1, events: [{ t: 0, k: 'step' }] });
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(readFileSync(`${dir}/2026-12-09-test01.json`, 'utf8')).events).toHaveLength(1);
+    expect((await post('/api/trips/2026-12-09-test02', { hello: 1 })).status).toBe(400);
+    expect((await post('/api/trips/../../etc', { version: 1, events: [] })).status).toBe(404);
+  });
+});

@@ -4,3 +4,9 @@ dist
 .env.*
 !.env.example
 .DS_Store
+trips/
+
+# Native build output
+plugins/*/android/build/
+plugins/*/node_modules/
+android/local.properties

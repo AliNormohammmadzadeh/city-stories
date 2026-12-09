@@ -1,5 +1,5 @@
 {
-  "_readme": "Frankfurt Altstadt test route, from Zara's 'City Stories - Frankfurt Altstadt Narrative Sources' document (Dec 7, 2026). Stops are in walking order. radiusMeters = how close the walker must be before the story starts; stops 6 and 7 are only 26 m apart, so their radii are small and the app plays one story at a time, nearest first. facts = short raw material for the story generator (accuracy not yet reviewed). sources = English pages to crawl later for richer content.",
+  "_readme": "Frankfurt Altstadt test route, from Zara's 'City Stories - Frankfurt Altstadt Narrative Sources' document (Dec 7, 2026). Stops are in walking order. radiusMeters = how close the walker must be before the story starts; stops 6 and 7 are only 26 m apart, so their radii are small and the app plays one story at a time, nearest first. facts = short raw material for quick stories. details = fuller information (summary, timeline, architecture, people, stories, what to look for, practical) used for longer or deeper stories; drawn from the English sources listed, not yet reviewed by a local expert. sources = English pages to crawl later for richer content.",
   "city": "Frankfurt am Main",
   "locations": [
     {
@@ -12,15 +12,38 @@
       "category": "market",
       "character": "Enclosed, busy indoor market. Start point.",
       "facts": [
-        "The Kleinmarkthalle is Frankfurt's covered market hall, often called a piece of Frankfurt with heart.",
-        "Around 160 vendors sell fresh produce, cheese, meat and local specialities here.",
-        "It is a good place to hear the story of the frankfurter sausage."
+        "The Kleinmarkthalle opened in 1954, replacing a market hall destroyed in the war.",
+        "Dozens of stalls sell fresh produce, cheese, meat and local specialities here.",
+        "Look for Frankfurter sausages, green sauce herbs and a glass of apple wine on the upper balcony."
       ],
       "sources": [
         "https://www.visitfrankfurt.travel/en/poi/kleinmarkthalle",
         "https://www.frankfurt-tipp.de/en/index/genuss/s/geniessertipp/the-kleinmarkthalle-a-piece-of-frankfurt-with-heart.html",
         "https://www.gpsmycity.com/attractions/kleinmarkthalle-(small-market-hall)-55231.html"
-      ]
+      ],
+      "details": {
+        "summary": "Frankfurt's covered market hall, opened in 1954 to replace a market destroyed in the Second World War, where locals shop for fresh food and regional specialities.",
+        "timeline": [
+          {
+            "year": "1954",
+            "event": "The market hall opens, replacing an earlier one destroyed in the war."
+          }
+        ],
+        "highlights": [
+          "Dozens of stalls (sources give from around 60 to about 160) selling fruit, vegetables, bread, cheese, fish, meat, pastries and spices.",
+          "Local specialities: Frankfurter sausages, regional cheeses, green sauce made from fresh herbs, and apple wine.",
+          "On the upper balcony people stand at counters with small plates and a glass of apple wine."
+        ],
+        "lookFor": [
+          "The upper balcony with its standing counters.",
+          "Stalls selling the seven herbs for Frankfurt green sauce."
+        ],
+        "practical": {
+          "visitMinutes": 20,
+          "notes": "Indoor market; check opening days before visiting (closed Sundays)."
+        },
+        "sourceNotes": "gpsmycity; visitfrankfurt. Stall count differs between sources."
+      }
     },
     {
       "id": "paulskirche",
@@ -34,13 +57,70 @@
       "facts": [
         "In 1848 the Paulskirche hosted the Frankfurt National Assembly, the first freely elected parliament for all of Germany.",
         "It is often called the cradle of German democracy.",
-        "Today it is used for ceremonies and events rather than church services."
+        "Rebuilt after the war, it is now used for ceremonies such as the Peace Prize of the German Book Trade."
       ],
       "sources": [
         "https://en.wikipedia.org/wiki/St._Paul%27s_Church,_Frankfurt_am_Main",
         "https://frankfurt.de/english/discover-and-experience/sightseeing/historical-buildings/st-pauls-church",
         "https://www.deutschland.de/en/topic/politics/st-pauls-church-in-frankfurt-i-the-history-of-german-democracy"
-      ]
+      ],
+      "details": {
+        "summary": "A neoclassical, oval-shaped church where Germany's first freely elected national parliament met in 1848, now a place for ceremonies.",
+        "timeline": [
+          {
+            "year": "1786",
+            "event": "The old Barfüßer church on the site is demolished as unsafe."
+          },
+          {
+            "year": "1789",
+            "event": "Johann Andreas Liebhardt is commissioned to design a new church."
+          },
+          {
+            "year": "1833",
+            "event": "The building is completed by Johann Friedrich Christian Hess."
+          },
+          {
+            "year": "1848",
+            "event": "The pre-parliament meets here (31 March to 3 April), then on 18 May the National Assembly, the 'Paulskirche parliament'."
+          },
+          {
+            "year": "1849",
+            "event": "The Assembly drafts the first constitution for a united Germany and is dissolved on 30 May."
+          },
+          {
+            "year": "1944",
+            "event": "Allied bombing in March destroys the church."
+          },
+          {
+            "year": "1948",
+            "event": "Rebuilt for the 100th anniversary of the Frankfurt Parliament."
+          },
+          {
+            "year": "1963",
+            "event": "US President John F. Kennedy gives a major speech here."
+          }
+        ],
+        "architecture": [
+          "Oval, centralised layout designed so everyone could hear the speaker.",
+          "The postwar rebuild by Rudolf Schwarz's team changed the interior completely; a new floor divides the lower level from the main hall."
+        ],
+        "people": [
+          "John F. Kennedy (speech in 1963)",
+          "Rudolf Schwarz (postwar rebuild)"
+        ],
+        "stories": [
+          "The round hall that made speeches easy to hear is why a church became a parliament in 1848."
+        ],
+        "lookFor": [
+          "The unusual oval shape from the square.",
+          "Memorial plaques around the outside walls."
+        ],
+        "practical": {
+          "visitMinutes": 15,
+          "notes": "Hosts the Peace Prize of the German Book Trade each October during the Book Fair."
+        },
+        "sourceNotes": "English Wikipedia; deutschland.de."
+      }
     },
     {
       "id": "kaiserdom",
@@ -60,7 +140,61 @@
         "https://en.wikipedia.org/wiki/Frankfurt_Cathedral",
         "https://www.visitfrankfurt.travel/en/poi/kaiserdom-st-bartholomaeus-st-bartholomew-cathedral",
         "https://aviewoncities.com/frankfurt/kaiserdom"
-      ]
+      ],
+      "details": {
+        "summary": "The Gothic church where kings of the Holy Roman Empire were elected and, from 1562 to 1792, crowned. Despite its name it was never a bishop's seat.",
+        "timeline": [
+          {
+            "year": "852",
+            "event": "King Louis the German founds the Salvator Basilica on this site."
+          },
+          {
+            "year": "14th–15th c.",
+            "event": "The Gothic church is built; master builder Madern Gerthener designs the tower."
+          },
+          {
+            "year": "1356",
+            "event": "The Golden Bull makes this the place where kings are elected."
+          },
+          {
+            "year": "1425",
+            "event": "The election chapel (Wahlkapelle) is built on the south side of the choir."
+          },
+          {
+            "year": "1562–1792",
+            "event": "Emperors are crowned here."
+          },
+          {
+            "year": "1867",
+            "event": "A fire destroys the church; it is rebuilt."
+          },
+          {
+            "year": "1944",
+            "event": "Bombing burns out the interior; rebuilt in the 1950s."
+          }
+        ],
+        "architecture": [
+          "Gothic tower 95 metres high.",
+          "Nine bells cast in 1877; the largest, Gloriosa, weighs about 12 tonnes.",
+          "Never a cathedral in the strict sense: there was never a bishop here."
+        ],
+        "people": [
+          "Madern Gerthener, architect of the tower",
+          "Louis the German, founder of the first basilica"
+        ],
+        "stories": [
+          "Electors cast their votes in the small election chapel, then the new king was crowned before the altar said to hold part of Saint Bartholomew's skull."
+        ],
+        "lookFor": [
+          "The excavated foundations of the old royal palace right beside the church.",
+          "The election chapel on the south side of the choir.",
+          "The tower: you can climb it for a view over the old town and the river."
+        ],
+        "practical": {
+          "visitMinutes": 30
+        },
+        "sourceNotes": "English Wikipedia; visitfrankfurt; aviewoncities."
+      }
     },
     {
       "id": "dom-roemer-quartier",
@@ -80,7 +214,49 @@
         "https://en.wikipedia.org/wiki/New_Frankfurt_Old_Town",
         "https://domroemer.de/node/425",
         "https://www.archdaily.com/987963/the-story-behind-frankfurts-new-old-town-and-how-the-community-revived-its-medieval-identity"
-      ]
+      ],
+      "details": {
+        "summary": "A new old town: between the cathedral and the Römer, about 35 houses (15 reconstructions of lost buildings and 20 new ones in traditional style) rebuilt from 2012 to 2018 on the site of a demolished 1970s office block.",
+        "timeline": [
+          {
+            "year": "1944",
+            "event": "Bombing destroys the medieval old town."
+          },
+          {
+            "year": "1972–1974",
+            "event": "The brutalist Technisches Rathaus is built here."
+          },
+          {
+            "year": "2010–2012",
+            "event": "The Technisches Rathaus is demolished."
+          },
+          {
+            "year": "2012",
+            "event": "Foundation stone laid on 23 January."
+          },
+          {
+            "year": "2018",
+            "event": "Opened to the public on 9 May; over 250,000 people visit the opening festival in September."
+          }
+        ],
+        "architecture": [
+          "Notable houses: Haus zur Goldenen Waage with its rooftop belvedere, Neues Rotes Haus, Goldenes Lämmchen, Großer Rebstock.",
+          "The Hühnermarkt (Chicken Market) is the small central square."
+        ],
+        "stories": [
+          "The lanes follow the Coronation Trail, the route new emperors walked from the cathedral to the Römer; Frankfurt saw 16 coronations.",
+          "Critics called it a dollhouse and fake architecture; supporters praised the craftsmanship and the citizens who pushed for it."
+        ],
+        "lookFor": [
+          "Haus zur Goldenen Waage's ornate half-timbering.",
+          "The Chicken Market square.",
+          "Roman and Carolingian remains in the archaeological garden."
+        ],
+        "practical": {
+          "visitMinutes": 20
+        },
+        "sourceNotes": "English Wikipedia (New Frankfurt Old Town); domroemer.de."
+      }
     },
     {
       "id": "roemerberg",
@@ -101,7 +277,54 @@
         "https://en.wikipedia.org/wiki/R%C3%B6mer",
         "https://frankfurt.de/english/discover-and-experience/sightseeing/historical-buildings/roemer",
         "https://aviewoncities.com/frankfurt/romerberg"
-      ]
+      ],
+      "details": {
+        "summary": "Frankfurt's historic central square and the Römer, the city hall since 1405, where coronation banquets were held and where the city still celebrates.",
+        "timeline": [
+          {
+            "year": "1405",
+            "event": "The city council buys the houses Zum Römer and Goldener Schwan as its city hall."
+          },
+          {
+            "year": "1424–1878",
+            "event": "The city buys neighbouring houses one by one."
+          },
+          {
+            "year": "1896",
+            "event": "The neo-Gothic front is built."
+          },
+          {
+            "year": "1933",
+            "event": "The Nazis burn books on the square."
+          },
+          {
+            "year": "1944",
+            "event": "Bombing on 22 March destroys the Römer."
+          },
+          {
+            "year": "1955",
+            "event": "The rebuilt city hall reopens."
+          }
+        ],
+        "architecture": [
+          "The three-peaked façade with statues of four emperors, two city coats of arms and a clock.",
+          "The Kaisersaal (Emperors' Hall) on the upper floor with 19th-century portraits of the emperors."
+        ],
+        "stories": [
+          "Coronation banquets were held in the Kaisersaal.",
+          "The balcony is where football teams celebrate, such as the 2003 Women's World Cup winners."
+        ],
+        "lookFor": [
+          "The balcony on the Römer façade.",
+          "The Bridge of Sighs (Seufzerbrücke) linking two wings over Braubachstraße.",
+          "The plaque recalling the 1933 book burning."
+        ],
+        "practical": {
+          "visitMinutes": 15,
+          "notes": "The Römer is a working city hall, not a museum."
+        },
+        "sourceNotes": "English Wikipedia (Römer, Römerberg)."
+      }
     },
     {
       "id": "alte-nikolaikirche",
@@ -113,14 +336,48 @@
       "category": "church",
       "character": "Small quiet church on the square's edge.",
       "facts": [
-        "This small medieval church was once the chapel of the imperial court.",
-        "Today it is a Lutheran church.",
-        "Its carillon of 47 bells plays over the Römerberg."
+        "This small medieval church was the chapel of the imperial court from 1290.",
+        "It survived the war with only minor damage.",
+        "Its carillon of 47 bells plays over the Römerberg three times a day."
       ],
       "sources": [
         "https://en.wikipedia.org/wiki/Old_St._Nicholas_Church",
         "https://frankfurt.de/english/discover-and-experience/sightseeing/online-city-tour/old-nikolai-church"
-      ]
+      ],
+      "details": {
+        "summary": "A small medieval church on the south side of the Römerberg that survived the war with little damage.",
+        "timeline": [
+          {
+            "year": "mid-12th c.",
+            "event": "A first chapel is built on the site."
+          },
+          {
+            "year": "1290–14th c.",
+            "event": "It serves as the chapel of the imperial court."
+          },
+          {
+            "year": "mid-15th c.",
+            "event": "The present church is built."
+          },
+          {
+            "year": "1944",
+            "event": "Survives the bombing with only minor damage."
+          }
+        ],
+        "architecture": [
+          "51 bells: 4 for ringing and 47 for the carillon."
+        ],
+        "stories": [
+          "One of the few old buildings on the square that is truly original, not rebuilt."
+        ],
+        "lookFor": [
+          "Listen for the carillon: it plays daily at 9:05, 12:05 and 17:05."
+        ],
+        "practical": {
+          "visitMinutes": 10
+        },
+        "sourceNotes": "English Wikipedia; frankfurt.de (court chapel, chime times)."
+      }
     },
     {
       "id": "historisches-museum",
@@ -140,7 +397,43 @@
         "https://en.wikipedia.org/wiki/Historical_Museum,_Frankfurt",
         "https://historisches-museum-frankfurt.de/en/about-us/highlights",
         "https://frankfurt.de/english/discover-and-experience/sightseeing/online-city-tour/historisches-museum-frankfurt"
-      ]
+      ],
+      "details": {
+        "summary": "Frankfurt's city museum, founded in 1878, combining the medieval Saalhof with a new building opened in 2017.",
+        "timeline": [
+          {
+            "year": "1878",
+            "event": "The museum is founded."
+          },
+          {
+            "year": "1955",
+            "event": "Moves into the Saalhof."
+          },
+          {
+            "year": "2012",
+            "event": "The renovated old buildings reopen on 26 May."
+          },
+          {
+            "year": "2017",
+            "event": "The new building opens on 7 October."
+          }
+        ],
+        "highlights": [
+          "The Treuner brothers' model of the old town as it was before the war.",
+          "Albrecht Dürer's Heller Altarpiece (1508) and Johannes Schöner's globe (around 1515)."
+        ],
+        "stories": [
+          "The old-town model lets you compare the streets you just walked with what stood here before 1944."
+        ],
+        "lookFor": [
+          "The mix of old Saalhof walls and the new building facing the square."
+        ],
+        "practical": {
+          "visitMinutes": 60,
+          "notes": "Paid entry; check opening hours."
+        },
+        "sourceNotes": "English Wikipedia; frankfurt.de."
+      }
     },
     {
       "id": "eiserner-steg",
@@ -160,7 +453,44 @@
         "https://en.wikipedia.org/wiki/Eiserner_Steg",
         "https://frankfurt.de/english/discover-and-experience/sightseeing/online-city-tour/iron-bridge",
         "https://www.hmdb.org/m.asp?m=142278"
-      ]
+      ],
+      "details": {
+        "summary": "An iron footbridge over the Main linking the old town with Sachsenhausen, first opened in 1869 and one of the city's best-loved landmarks.",
+        "timeline": [
+          {
+            "year": "1869",
+            "event": "Opens on 29 September after construction from 1868."
+          },
+          {
+            "year": "1911–1912",
+            "event": "Replaced by a slightly larger bridge."
+          },
+          {
+            "year": "1945",
+            "event": "Blown up by the German army in the last days of the war."
+          },
+          {
+            "year": "1946",
+            "event": "Rebuilt."
+          },
+          {
+            "year": "1993",
+            "event": "Fully renovated."
+          }
+        ],
+        "architecture": [
+          "About 170 metres long and just over 5 metres wide, in neo-Gothic style."
+        ],
+        "lookFor": [
+          "Flood marks engraved on the bridge showing how high the Main has risen.",
+          "The skyline view east and west along the river.",
+          "Sachsenhausen on the far bank."
+        ],
+        "practical": {
+          "visitMinutes": 10
+        },
+        "sourceNotes": "English Wikipedia; frankfurt.de."
+      }
     }
   ]
 }

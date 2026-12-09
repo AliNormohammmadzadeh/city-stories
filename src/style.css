@@ -147,4 +147,11 @@ svg { display: block; }
 .toast[data-kind='motion'] { background: var(--walker); }
 .toast[data-kind='motion']::before { content: '↻ '; }
 .toast[data-kind='aside'] { background: var(--paper); color: var(--ink); border-left: 4px solid var(--accent); }
-.hud #hud-motion { white-space: normal; text-align: right; max-width: 140px; }
+.hud #hud-motion, .hud #hud-source, .hud #hud-gnss, .hud #hud-headacc { white-space: normal; text-align: right; max-width: 150px; }
+.hud { width: 270px; }
+
+/* Intent + trip log rows */
+.hud #hud-intent, .hud #hud-need, .hud #hud-trip { white-space: normal; text-align: right; max-width: 170px; }
+.hud-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.ghost.small { padding: 6px 10px; font-size: 12px; }
+.replay-link { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); text-decoration: underline; cursor: pointer; text-align: center; }

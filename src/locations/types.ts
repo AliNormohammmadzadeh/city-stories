@@ -1,3 +1,5 @@
+import type { PlaceDetails } from '../../shared/types';
+
 /** A place the walker can discover. Loaded from public/locations.json. */
 export interface MarkedLocation {
   id: string;
@@ -16,4 +18,6 @@ export interface MarkedLocation {
   /** Web pages with more material (for later crawling / AI grounding). */
   sources?: string[];
   tags?: string[];
+  /** Researched background: timeline, architecture, people, stories, what to look for. */
+  details?: PlaceDetails;
 }

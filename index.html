@@ -24,6 +24,7 @@
         <p class="route-line" id="route-summary"></p>
         <button id="start-btn" class="primary">Start walking</button>
         <button id="sim-btn" class="ghost">Try the simulation</button>
+        <label class="replay-link">Replay a recorded walk<input id="replay-file" type="file" accept="application/json,.json" hidden /></label>
         <p class="hint">Allow location and motion access when asked, and turn your sound on.</p>
       </div>
     </div>
@@ -57,6 +58,16 @@
       <div class="row"><span>GPS accuracy</span><strong id="hud-accuracy">–</strong></div>
       <div class="row"><span>Camera</span><strong id="hud-camera">–</strong></div>
       <div class="row"><span>Last move</span><strong id="hud-motion">–</strong></div>
+      <div class="row"><span>Sensors</span><strong id="hud-source">–</strong></div>
+      <div class="row"><span>GNSS</span><strong id="hud-gnss">–</strong></div>
+      <div class="row"><span>Steps</span><strong id="hud-steps">–</strong></div>
+      <div class="row"><span>Heading ±</span><strong id="hud-headacc">–</strong></div>
+      <div class="row"><span>Intent</span><strong id="hud-intent">–</strong></div>
+      <div class="row"><span>Story need</span><strong id="hud-need">–</strong></div>
+      <div class="row"><span>Trip log</span><strong id="hud-trip">not recording</strong></div>
+      <div class="hud-actions">
+        <button id="trip-export" class="ghost small">Save trip log</button>
+      </div>
     </div>
 
     <div id="sheet" class="sheet hidden" data-status="idle">

@@ -2,12 +2,56 @@
 
 export type RelDir = 'ahead' | 'right' | 'behind' | 'left';
 
+/** Researched background on a sight. Every field is optional; prompts pick sections by what the walker needs. */
+export interface PlaceDetails {
+  /** One or two sentences: what this place is. */
+  summary?: string;
+  timeline?: { year: string; event: string }[];
+  architecture?: string[];
+  people?: string[];
+  /** Anecdotes and legends, clearly worded as such when not certain. */
+  stories?: string[];
+  highlights?: string[];
+  /** Things the walker can spot from where they stand. */
+  lookFor?: string[];
+  practical?: { visitMinutes?: number; notes?: string };
+  /** Where the material came from and known conflicts between sources. */
+  sourceNotes?: string;
+}
+
+export type DetailSection = 'timeline' | 'architecture' | 'people' | 'stories' | 'highlights' | 'lookFor' | 'practical';
+
 export interface PlaceFacts {
   id: string;
   name: string;
   category?: string;
   character?: string;
   facts: string[];
+  details?: PlaceDetails;
+}
+
+/** How the walker is moving right now, as the intent engine reads it. */
+export type WalkerMode = 'heading-to' | 'exploring' | 'lingering' | 'hurrying' | 'standing' | 'turning-back';
+
+export type StoryDepth = 'brief' | 'standard' | 'deep';
+
+/**
+ * Our best guess at what the walker wants right now, worked out from how they
+ * move, where they look and what they skipped or replayed. Injected into every
+ * prompt so the story fits the moment.
+ */
+export interface WalkerIntent {
+  mode: WalkerMode;
+  /** One plain sentence for the prompt and the debug panel. */
+  summary: string;
+  likelyDestination?: { name: string; probability: number; etaSeconds: number | null };
+  /** Place the walker has been facing while standing. */
+  lookingAt?: string;
+  depth: StoryDepth;
+  /** Detail sections to draw from, most wanted first. */
+  focus: DetailSection[];
+  /** Kinds of places they have spent the most time at, e.g. "church". */
+  interests: string[];
 }
 
 export interface NearbyPlace {
@@ -32,7 +76,11 @@ export type StoryIntent =
   /** Short spoken reaction to a direction change. */
   | 'motion'
   /** A short teaser for a place coming up. */
-  | 'teaser';
+  | 'teaser'
+  /** More about a place the walker is lingering at after its story. */
+  | 'deep-dive'
+  /** The walker left mid-story: close in one sentence. */
+  | 'wrap-up';
 
 export interface StoryStyle {
   tone: 'warm' | 'playful' | 'historian' | 'calm';
@@ -55,6 +103,10 @@ export interface StoryRequestContext {
   heardNames: string[];
   nextStopName: string | null;
   motion?: MotionEvent;
+  /** What the walker seems to want right now. */
+  walkerIntent?: WalkerIntent;
+  /** Story generated ahead of arrival: don't say where the place is, the app adds that on arrival. */
+  directionNeutral?: boolean;
   localTime: string;
   style: StoryStyle;
 }
