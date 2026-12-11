@@ -5,6 +5,7 @@ import { buildPrompt } from '../shared/prompt';
 import { toSentences } from '../shared/sentences';
 import type { StoryEvent, StoryRequestContext, TextModelChoice, VoiceChoice } from '../shared/types';
 import { isConfigured, providerList, type AiConfig } from './config';
+import { Orchestrator, type StoryRun, type TourRequest } from './orchestrator/orchestrator';
 import { realtimeProviders } from './providers/realtime';
 import { textProviders } from './providers/text';
 import { ttsProviders } from './providers/tts';
@@ -17,8 +18,16 @@ import { ttsProviders } from './providers/tts';
  *   POST /api/tts                { text, voice } → audio
  *   POST /api/realtime/session   { context, provider, model, voice } → short-lived key for live voice
  *   POST /api/trips/:id          field-test trip log → saved to TRIPS_DIR (default ./trips)
+ * Orchestrator (text provider "orchestrator" picks the model per request, see server/orchestrator/):
+ *   GET  /api/orchestrator       which model does which job, language, places source, cached stories
+ *   POST /api/ask                { context, question, language? } → Server-Sent Events, live Q&A (fast model)
+ *   POST /api/pregenerate        { context, language?, force? } → write + fact-check + cache one stop story
+ *   GET  /api/places?lat&lng&radius  real places nearby (OpenStreetMap or Google Places)
+ *   POST /api/plan               { lat, lng, minutes?, radiusMeters?, interests?, city? } → tour from real places
+ *   GET  /api/costs              cost per model and per role since the server started
  */
-export function createHandler(cfg: AiConfig) {
+export function createHandler(cfg: AiConfig, deps: { orchestrator?: Orchestrator } = {}) {
+  const orch = deps.orchestrator ?? Orchestrator.fromEnv(cfg);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     // The native app loads from https://localhost (Android) or capacitor://localhost (iOS), so allow cross-origin calls.
@@ -42,11 +51,17 @@ export function createHandler(cfg: AiConfig) {
         const { context } = (await body(req)) as { context: StoryRequestContext };
         return json(res, 200, buildPrompt(context));
       }
-      if (req.method === 'POST' && url.pathname === '/api/story') return story(req, res, cfg);
-      if (req.method === 'POST' && url.pathname === '/api/tts') return tts(req, res, cfg);
-      if (req.method === 'POST' && url.pathname === '/api/realtime/session') return realtime(req, res, cfg);
+      if (req.method === 'POST' && url.pathname === '/api/story') return await story(req, res, cfg, orch);
+      if (req.method === 'POST' && url.pathname === '/api/tts') return await tts(req, res, cfg, orch);
+      if (req.method === 'GET' && url.pathname === '/api/orchestrator') return json(res, 200, orch.describe());
+      if (req.method === 'GET' && url.pathname === '/api/costs') return json(res, 200, orch.ledger.summary());
+      if (req.method === 'POST' && url.pathname === '/api/ask') return await ask(req, res, orch);
+      if (req.method === 'POST' && url.pathname === '/api/pregenerate') return await pregenerate(req, res, orch);
+      if (req.method === 'GET' && url.pathname === '/api/places') return await places(url, res, orch);
+      if (req.method === 'POST' && url.pathname === '/api/plan') return await plan(req, res, orch);
+      if (req.method === 'POST' && url.pathname === '/api/realtime/session') return await realtime(req, res, cfg);
       const trip = url.pathname.match(/^\/api\/trips\/([A-Za-z0-9-]{8,80})$/);
-      if (req.method === 'POST' && trip) return saveTrip(req, res, trip[1]);
+      if (req.method === 'POST' && trip) return await saveTrip(req, res, trip[1]);
       json(res, 404, { error: 'Not found' });
     } catch (err) {
       console.error(err);
@@ -56,25 +71,45 @@ export function createHandler(cfg: AiConfig) {
   };
 }
 
-async function story(req: IncomingMessage, res: ServerResponse, cfg: AiConfig): Promise<void> {
-  const { context, text } = (await body(req)) as { context: StoryRequestContext; text?: TextModelChoice };
+async function story(req: IncomingMessage, res: ServerResponse, cfg: AiConfig, orch: Orchestrator): Promise<void> {
+  const { context, text, language } = (await body(req)) as { context: StoryRequestContext; text?: TextModelChoice; language?: string };
   const providerId = text?.provider ?? 'template';
+  if (providerId === 'orchestrator') {
+    const abort = abortOnClose(res);
+    // Pre-generation (prefetch) can take a while; keep the request open and stream once ready.
+    let run: StoryRun;
+    try {
+      run = await orch.story(context, { language, signal: abort.signal });
+    } catch (err) {
+      if (abort.signal.aborted) return void res.end();
+      throw err;
+    }
+    return streamSentences(res, abort, run.chunks, { type: 'meta', provider: run.provider, model: run.cached ? `${run.model} (cached)` : run.model, prompt: buildPrompt(context) });
+  }
   const provider = textProviders[providerId];
   if (!provider || !cfg.text[providerId]) return json(res, 400, { error: `Unknown text provider "${providerId}"` });
   if (!isConfigured(providerId)) return json(res, 400, { error: `No API key set for ${providerId}` });
   const model = text?.model || cfg.text[providerId].default;
+  const abort = abortOnClose(res);
+  const prompt = buildPrompt(context);
+  const chunks = provider.stream({ ...prompt, model, context, signal: abort.signal });
+  return streamSentences(res, abort, chunks, { type: 'meta', provider: providerId, model, prompt });
+}
 
-  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+function abortOnClose(res: ServerResponse): AbortController {
   const abort = new AbortController();
   res.on('close', () => abort.abort());
-  const send = (e: StoryEvent) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+  return abort;
+}
 
-  const prompt = buildPrompt(context);
-  send({ type: 'meta', provider: providerId, model, prompt });
+/** Streams text chunks to the client as Server-Sent Events, one per sentence. */
+async function streamSentences(res: ServerResponse, abort: AbortController, chunks: AsyncIterable<string>, meta: StoryEvent): Promise<void> {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+  const send = (e: StoryEvent) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+  send(meta);
   const t0 = Date.now();
   let first: number | null = null;
   try {
-    const chunks = provider.stream({ ...prompt, model, context, signal: abort.signal });
     for await (const sentence of toSentences(chunks)) {
       const ms = Date.now() - t0;
       first ??= ms;
@@ -87,21 +122,53 @@ async function story(req: IncomingMessage, res: ServerResponse, cfg: AiConfig): 
   res.end();
 }
 
-async function tts(req: IncomingMessage, res: ServerResponse, cfg: AiConfig): Promise<void> {
+async function ask(req: IncomingMessage, res: ServerResponse, orch: Orchestrator): Promise<void> {
+  const { context, question, language } = (await body(req)) as { context: StoryRequestContext; question?: string; language?: string };
+  if (!context?.place || !question?.trim()) return json(res, 400, { error: 'Need context and question' });
+  const abort = abortOnClose(res);
+  const run = orch.ask(context, question, { language, signal: abort.signal });
+  return streamSentences(res, abort, run.chunks, { type: 'meta', provider: run.provider, model: run.model, prompt: buildPrompt(context) });
+}
+
+async function pregenerate(req: IncomingMessage, res: ServerResponse, orch: Orchestrator): Promise<void> {
+  const { context, language, force } = (await body(req)) as { context: StoryRequestContext; language?: string; force?: boolean };
+  if (!context?.place) return json(res, 400, { error: 'Need context' });
+  if (!orch.ready) return json(res, 400, { error: 'No API key set for anthropic' });
+  json(res, 200, await orch.pregenerate(context, { language, force }));
+}
+
+async function places(url: URL, res: ServerResponse, orch: Orchestrator): Promise<void> {
+  const lat = Number(url.searchParams.get('lat'));
+  const lng = Number(url.searchParams.get('lng'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || url.searchParams.get('lat') === null || url.searchParams.get('lng') === null) {
+    return json(res, 400, { error: 'Need lat and lng' });
+  }
+  const radiusMeters = Math.min(5000, Math.max(50, Number(url.searchParams.get('radius') ?? 500) || 500));
+  json(res, 200, await orch.findPlaces({ lat, lng, radiusMeters, limit: 40 }));
+}
+
+async function plan(req: IncomingMessage, res: ServerResponse, orch: Orchestrator): Promise<void> {
+  const r = (await body(req)) as TourRequest;
+  if (!Number.isFinite(r?.lat) || !Number.isFinite(r?.lng)) return json(res, 400, { error: 'Need lat and lng' });
+  json(res, 200, await orch.planTour(r));
+}
+
+async function tts(req: IncomingMessage, res: ServerResponse, cfg: AiConfig, orch: Orchestrator): Promise<void> {
   const { text, voice } = (await body(req)) as { text: string; voice: VoiceChoice };
   const provider = ttsProviders[voice?.provider];
   if (!provider || !cfg.tts[voice.provider]) return json(res, 400, { error: `Unknown voice provider "${voice?.provider}"` });
   if (!isConfigured(voice.provider)) return json(res, 400, { error: `No API key set for ${voice.provider}` });
   if (!text?.trim()) return json(res, 400, { error: 'No text' });
-  const abort = new AbortController();
-  res.on('close', () => abort.abort());
+  const abort = abortOnClose(res);
+  const model = voice.model || cfg.tts[voice.provider].default;
   const out = await provider.synthesize({
     text,
-    model: voice.model || cfg.tts[voice.provider].default,
+    model,
     voice: voice.voice || cfg.tts[voice.provider].defaultVoice || '',
     instructions: voice.instructions,
     signal: abort.signal,
   });
+  orch.ledger.recordTts(voice.provider, model, text.length);
   res.writeHead(200, { 'Content-Type': out.mime, 'Cache-Control': 'no-store' });
   if (out.body instanceof Uint8Array) return void res.end(out.body);
   const reader = out.body.getReader();

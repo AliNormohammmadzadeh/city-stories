@@ -18,7 +18,7 @@ import { IntentEngine } from './intent/engine';
 import { parseTrip, TripRecorder } from './record/recorder';
 import { ReplaySensorSource } from './record/replaySource';
 import type { SensorSource } from './sensors/types';
-import { DEFAULT_SETTINGS, DEFAULT_VOICE_INSTRUCTIONS, loadSettings, saveSettings, type AiSettings } from './ai/settings';
+import { DEFAULT_SETTINGS, DEFAULT_VOICE_INSTRUCTIONS, hasSavedSettings, loadSettings, OFFLINE_TEXT, saveSettings, type AiSettings } from './ai/settings';
 import { Narrator } from './speech/narrator';
 import { ServerVoice } from './speech/serverVoice';
 import type { SpeechOutput } from './speech/types';
@@ -593,7 +593,11 @@ async function connectServer(): Promise<void> {
     }
   }
   if (!serverOnline && (settings.text.provider !== 'template' || settings.voice.provider !== 'browser')) {
-    settings = { ...settings, text: DEFAULT_SETTINGS.text, voice: DEFAULT_SETTINGS.voice };
+    settings = { ...settings, text: OFFLINE_TEXT, voice: DEFAULT_SETTINGS.voice };
+  } else if (serverOnline && !hasSavedSettings()) {
+    // First run with a server: narrate with ElevenLabs when it has a key (the phone voice stays the fallback).
+    const eleven = providers.find((p) => p.kind === 'tts' && p.id === 'elevenlabs' && p.configured);
+    if (eleven) settings = { ...settings, voice: { provider: eleven.id, model: eleven.defaultModel, voice: eleven.defaultVoice ?? '' } };
   }
   player.setGenerator(currentGenerator());
   player.setNarrator(currentVoice());
