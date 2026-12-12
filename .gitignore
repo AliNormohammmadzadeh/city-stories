@@ -5,6 +5,8 @@ dist
 !.env.example
 .DS_Store
 trips/
+story-cache/
+logs/
 
 # Native build output
 plugins/*/android/build/

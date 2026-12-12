@@ -114,7 +114,27 @@ npm run dev            # app on https://localhost:5173, playground on /playgroun
 - **Adding a provider:** add an adapter object to the matching `*Providers` map in `server/providers/`, an entry in `ai.config.json`, and its key name in `server/config.ts`.
 - **Safety net:** if the server or a provider fails before the first sentence, the app falls back to the offline template and the phone voice, and shows a short notice.
 
-Not yet verified against live APIs (no keys in the build environment): the Claude, OpenAI, Gemini, ElevenLabs and Realtime adapters compile against the current SDKs and follow their docs, but have not made a real call. The template provider, the server routes and the whole app flow are covered by tests and a simulated walk.
+### Model orchestrator
+
+The default story writer in the app is **Auto** (text provider `orchestrator`, `server/orchestrator/`). The server picks the model for each request:
+
+| Job | Model | When |
+| --- | --- | --- |
+| Stop stories | Claude Opus 5.5 (`claude-opus-5-5`) | Written ahead of arrival (prefetch or `npm run pregenerate`), then cached per stop. On a cache miss at arrival it streams at low effort. |
+| Live, in-walk | Claude Haiku 5.5 (`claude-haiku-5-5`) | Turn / reroute lines, teasers, wrap-ups, "tell me more" (deep dive), questions (`POST /api/ask`) |
+| Fact-check and translation | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | Every story before it is cached. Removes claims the brief doesn't support; translates when `STORY_LANGUAGE` isn't `en`. A story that fails review is spoken but not cached. |
+| Tour director | Claude Sonnet 5.5 | `POST /api/plan`: picks and orders real places into a route. Ids it makes up are dropped. |
+| Narration | ElevenLabs | Chosen automatically on first run when `ELEVENLABS_API_KEY` is set; the phone's voice takes over for any sentence that fails, and offline. |
+| Places and routes | OpenStreetMap (Overpass, no key) or Google Places / Routes | `PLACES_PROVIDER`, `ROUTES_PROVIDER`, `GOOGLE_MAPS_API_KEY`. Models only write about places from this data. |
+
+- **Config:** roles, effort, token limits and prices are in `ai.config.json` under `orchestrator`; model ids can be overridden with `ORCH_STORY_MODEL`, `ORCH_LIVE_MODEL`, `ORCH_REVIEW_MODEL`, `ORCH_PLANNER_MODEL` (see `.env.example`).
+- **Cache:** finished stories are kept in `STORY_CACHE_DIR` (default `./story-cache`), keyed by the stop's facts, tone, length, depth, next stop, language and writer model. Change any of these and a fresh story is written.
+- **Costs:** every model call is priced per model and per job. `GET /api/costs` shows totals since start, and `logs/model-costs.jsonl` gets one line per call. Narration characters are logged too.
+- **Pre-generate a route:** `npm run pregenerate` (options: `--lang de`, `--force`, `--file`, `--tone`, `--words`).
+- **No Anthropic key:** Auto falls back to the offline template, and tours are planned nearest-first.
+- Other endpoints: `GET /api/orchestrator` (what runs where), `GET /api/places?lat=&lng=&radius=`, `POST /api/pregenerate`.
+
+Not yet verified against live APIs (no keys in the build environment): the Claude, OpenAI, Gemini, ElevenLabs and Realtime adapters, and the Overpass, Google Places and Google Routes calls, compile against the current SDKs and follow their docs, but have not made a real call. The orchestrator is tested with those APIs mocked, including the real Anthropic SDK against a fake HTTP server. The template provider, the server routes and the whole app flow are covered by tests and a simulated walk.
 
 ## Editing the locations
 

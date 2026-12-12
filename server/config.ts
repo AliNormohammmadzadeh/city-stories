@@ -12,11 +12,13 @@ export interface AiConfig {
   text: Record<string, Entry>;
   tts: Record<string, Entry>;
   realtime: Record<string, Entry>;
+  /** Model routing, prices and places settings for the orchestrator (server/orchestrator/config.ts). */
+  orchestrator?: Record<string, unknown>;
 }
 
 export function loadConfig(path = 'ai.config.json'): AiConfig {
   const raw = JSON.parse(readFileSync(path, 'utf8'));
-  return { text: raw.text ?? {}, tts: raw.tts ?? {}, realtime: raw.realtime ?? {} };
+  return { text: raw.text ?? {}, tts: raw.tts ?? {}, realtime: raw.realtime ?? {}, orchestrator: raw.orchestrator };
 }
 
 /** Which env var each provider needs. Providers without a key show as not configured. */
@@ -26,6 +28,8 @@ export const KEY_ENV: Record<string, string | null> = {
   gemini: 'GEMINI_API_KEY',
   elevenlabs: 'ELEVENLABS_API_KEY',
   template: null,
+  // Always available: uses Claude when ANTHROPIC_API_KEY is set, the offline template otherwise.
+  orchestrator: null,
   browser: null,
 };
 

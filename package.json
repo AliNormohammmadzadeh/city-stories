@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json",
     "server": "tsx watch server/index.ts",
-    "start": "tsx server/index.ts"
+    "start": "tsx server/index.ts",
+    "pregenerate": "tsx server/pregenerate.ts"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.1.1",

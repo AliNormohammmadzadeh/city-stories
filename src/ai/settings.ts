@@ -10,7 +10,8 @@ export interface AiSettings {
 }
 
 export const DEFAULT_SETTINGS: AiSettings = {
-  text: { provider: 'template', model: 'facts' },
+  // The server's orchestrator picks the model per request (and uses the template without an AI key).
+  text: { provider: 'orchestrator', model: 'auto' },
   voice: { provider: 'browser', voice: 'default' },
   style: { tone: 'warm', lengthWords: 110 },
   motionReactions: true,
@@ -21,6 +22,18 @@ export const DEFAULT_VOICE_INSTRUCTIONS =
   'Speak like a friendly local guide walking beside the listener: warm, relaxed, natural pauses, gentle smile in the voice. Not a news reader.';
 
 const KEY = 'city-stories.ai-settings.v1';
+
+/** Used when the story server can't be reached. */
+export const OFFLINE_TEXT: TextModelChoice = { provider: 'template', model: 'facts' };
+
+/** True once the walker has saved their own choices on this device. */
+export function hasSavedSettings(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 export function loadSettings(): AiSettings {
   try {
