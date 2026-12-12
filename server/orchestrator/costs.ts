@@ -68,8 +68,8 @@ export class CostLedger {
     this.file = file && file !== 'off' ? resolve(file) : null;
   }
 
-  recordLlm(role: Role, model: string, usage: TokenUsage): CostEntry {
-    return this.push({ at: new Date().toISOString(), kind: 'llm', role, model, provider: 'anthropic', usage, usd: priceUsage(usage, this.pricing[model]) });
+  recordLlm(role: Role, model: string, usage: TokenUsage, provider = 'anthropic'): CostEntry {
+    return this.push({ at: new Date().toISOString(), kind: 'llm', role, model, provider, usage, usd: priceUsage(usage, this.pricing[model]) });
   }
 
   recordTts(provider: string, model: string, characters: number): CostEntry {

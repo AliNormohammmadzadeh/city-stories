@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { ProviderInfo } from '../shared/types';
+import type { ClientKeys, ProviderInfo } from '../shared/types';
 
 interface Entry {
   label: string;
@@ -33,12 +33,20 @@ export const KEY_ENV: Record<string, string | null> = {
   browser: null,
 };
 
-export function isConfigured(provider: string, env = process.env): boolean {
+/** Key a provider should use for this request: one typed into the app, else the server's .env. */
+export function keyFor(provider: string, keys: ClientKeys = {}, env = process.env): string | undefined {
+  const fromApp = keys[provider as keyof ClientKeys];
+  if (fromApp) return fromApp;
   const k = KEY_ENV[provider];
-  return k === null || (k !== undefined && !!env[k]);
+  return k ? env[k] || undefined : undefined;
 }
 
-export function providerList(cfg: AiConfig, env = process.env): ProviderInfo[] {
+export function isConfigured(provider: string, env = process.env, keys: ClientKeys = {}): boolean {
+  const k = KEY_ENV[provider];
+  return k === null || (k !== undefined && !!keyFor(provider, keys, env));
+}
+
+export function providerList(cfg: AiConfig, env = process.env, keys: ClientKeys = {}): ProviderInfo[] {
   const out: ProviderInfo[] = [];
   for (const kind of ['text', 'tts', 'realtime'] as const) {
     for (const [id, e] of Object.entries(cfg[kind])) {
@@ -46,7 +54,7 @@ export function providerList(cfg: AiConfig, env = process.env): ProviderInfo[] {
         id,
         label: e.label,
         kind,
-        configured: isConfigured(id, env),
+        configured: isConfigured(id, env, keys),
         models: e.models,
         voices: e.voices,
         defaultModel: e.default,

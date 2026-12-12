@@ -9,7 +9,9 @@ import { loadConfig } from '../server/config';
 import { StoryCache } from '../server/orchestrator/cache';
 import { orchestratorConfig } from '../server/orchestrator/config';
 import { CostLedger, priceUsage } from '../server/orchestrator/costs';
-import { AnthropicLlm, supportsServerFallback, type LlmClient, type LlmRequest, type LlmResult } from '../server/orchestrator/llm';
+import { AnthropicLlm, GeminiLlm, OpenAiLlm, supportsServerFallback, type LlmClient, type LlmProvider, type LlmRequest, type LlmResult } from '../server/orchestrator/llm';
+import { requestKeys } from '../server/keys';
+import type { IncomingMessage } from 'node:http';
 import { Orchestrator } from '../server/orchestrator/orchestrator';
 import { GooglePlaces, OsmPlaces, Routes, type PlacesProvider, type RealPlace } from '../server/orchestrator/places';
 import type { StoryEvent, StoryRequestContext } from '../shared/types';
@@ -57,7 +59,7 @@ const fakePlaces: PlacesProvider = { id: 'osm', nearby: async () => realPlaces.m
 function make(llm: LlmClient | null, dir = mkdtempSync(`${tmpdir()}/orch-`)) {
   const cfg = orchestratorConfig(loadConfig(), {});
   const ledger = new CostLedger(cfg.pricing, cfg.ttsPricePer1kChars, `${dir}/costs.jsonl`);
-  return { dir, orch: new Orchestrator({ cfg, llm, ledger, cache: new StoryCache(`${dir}/cache`), places: fakePlaces, routes: new Routes('estimate') }) };
+  return { dir, orch: new Orchestrator({ cfg, clients: llm ? { anthropic: llm } : {}, ledger, cache: new StoryCache(`${dir}/cache`), places: fakePlaces, routes: new Routes('estimate') }) };
 }
 
 const context: StoryRequestContext = {
@@ -349,7 +351,7 @@ describe('API server error handling', () => {
         throw new Error('OpenStreetMap (Overpass) could not be reached: ENOTFOUND');
       },
     };
-    const orch = new Orchestrator({ cfg, llm: null, ledger: new CostLedger({}, {}, null), cache: new StoryCache(null), places: broken, routes: new Routes('estimate') });
+    const orch = new Orchestrator({ cfg, clients: {}, ledger: new CostLedger({}, {}, null), cache: new StoryCache(null), places: broken, routes: new Routes('estimate') });
     const server = createServer(createHandler(loadConfig(), { orchestrator: orch }));
     await new Promise<void>((r) => server.listen(0, r));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -418,5 +420,123 @@ describe('orchestrator through the API server', () => {
     expect(Object.keys(costs.byModel).sort()).toEqual(['claude-haiku-5-5', 'claude-opus-5-5', 'claude-sonnet-5-5']);
     expect(costs.cacheHits).toBe(1);
     expect(costs.totalUsd).toBeGreaterThan(0);
+  });
+});
+
+describe('per-part models and API keys from the app', () => {
+  function withFactory() {
+    const made: { provider: LlmProvider; key: string; llm: FakeLlm }[] = [];
+    const cfg = orchestratorConfig(loadConfig(), {});
+    const orch = new Orchestrator({
+      cfg,
+      clients: {},
+      ledger: new CostLedger(cfg.pricing, {}, null),
+      cache: new StoryCache(null),
+      places: fakePlaces,
+      routes: new Routes('estimate'),
+      llmFactory: (provider, key) => {
+        const llm = new FakeLlm();
+        made.push({ provider, key, llm });
+        return llm;
+      },
+    });
+    return { orch, made };
+  }
+
+  it('offers models from every text provider, Claude defaults first', () => {
+    const cfg = orchestratorConfig(loadConfig(), {});
+    const ids = cfg.modelOptions.map((o) => `${o.provider}:${o.model}`);
+    expect(ids.slice(0, 3)).toEqual(['anthropic:claude-opus-5-5', 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-5-5']);
+    expect(ids).toContain('openai:gpt-6.2-sol');
+    expect(ids).toContain('gemini:gemini-3.8-flash');
+  });
+
+  it('uses a key typed into the app, and lets each part run on another provider', async () => {
+    const { orch, made } = withFactory();
+    expect(orch.ready).toBe(false);
+    expect(orch.readyFor({ anthropic: 'sk-ant-test' })).toBe(true);
+
+    const run = await orch.story({ ...context, intent: 'motion' }, { keys: { openai: 'sk-test' }, models: { live: 'gpt-6.2-sol' } });
+    await collect(run.chunks);
+    expect(run.model).toBe('gpt-6.2-sol');
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ provider: 'openai', key: 'sk-test' });
+    expect(made[0].llm.calls[0].model).toBe('gpt-6.2-sol');
+    expect(orch.ledger.summary().byModel['gpt-6.2-sol'].calls).toBe(1);
+  });
+
+  it('ignores models that are not on the list and says which key is missing', async () => {
+    const { orch } = withFactory();
+    expect(orch.rolesFor({ story: 'made-up-model', live: 'gemini-3.8-flash' })).toMatchObject({ story: { model: 'claude-opus-5-5' }, live: { model: 'gemini-3.8-flash' } });
+    // Only a Gemini key, but stop stories still use Claude Opus.
+    await expect(orch.story(context, { keys: { gemini: 'g' }, models: { live: 'gemini-3.8-flash' } })).rejects.toThrow(
+      'No API key set for anthropic (stop stories uses claude-opus-5-5). Add it in Settings.',
+    );
+  });
+
+  it('reads keys from request headers, and can be switched off', () => {
+    const req = { headers: { 'x-anthropic-key': ' sk-ant-1 ', 'x-openai-key': 'bad key with spaces', 'x-google-maps-key': 'AIza1' } } as unknown as IncomingMessage;
+    expect(requestKeys(req, {})).toEqual({ anthropic: 'sk-ant-1', google: 'AIza1' });
+    expect(requestKeys(req, { ALLOW_CLIENT_KEYS: 'false' })).toEqual({});
+  });
+
+  it('sends the right request shape to OpenAI and Gemini', async () => {
+    let openaiParams: Record<string, unknown> = {};
+    const openai = new OpenAiLlm({
+      responses: {
+        create: async (p: Record<string, unknown>) => {
+          openaiParams = p;
+          return { output_text: '{"ok":true}', model: 'gpt-6.2-sol', usage: { input_tokens: 100, output_tokens: 20, input_tokens_details: { cached_tokens: 40 } } };
+        },
+      },
+    } as never);
+    const r1 = await openai.complete({ model: 'gpt-6.2-sol', system: 's', user: 'u', maxTokens: 500, effort: 'medium', jsonSchema: { type: 'object' } });
+    expect(r1).toEqual({ text: '{"ok":true}', model: 'gpt-6.2-sol', usage: { inputTokens: 60, outputTokens: 20, cacheReadTokens: 40, cacheWriteTokens: 0 } });
+    expect(openaiParams).toMatchObject({ model: 'gpt-6.2-sol', instructions: 's', input: 'u', max_output_tokens: 500, stream: false, text: { format: { type: 'json_schema', strict: true } } });
+
+    let geminiParams: { model?: string; config?: Record<string, unknown> } = {};
+    const gemini = new GeminiLlm({
+      models: {
+        generateContent: async (p: typeof geminiParams) => {
+          geminiParams = p;
+          return { text: 'Hallo.', modelVersion: 'gemini-3.8-flash', usageMetadata: { promptTokenCount: 80, candidatesTokenCount: 5 } };
+        },
+      },
+    } as never);
+    const r2 = await gemini.complete({ model: 'gemini-3.8-flash', system: 's', user: 'u', maxTokens: 300, effort: 'low', jsonSchema: { type: 'object' } });
+    expect(r2.usage).toEqual({ inputTokens: 80, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    expect(geminiParams).toMatchObject({ model: 'gemini-3.8-flash', config: { systemInstruction: 's', maxOutputTokens: 300, responseMimeType: 'application/json' } });
+  });
+
+  it('passes header keys and body models through the API server', async () => {
+    const { orch, made } = withFactory();
+    const server = createServer(createHandler(loadConfig(), { orchestrator: orch }));
+    await new Promise<void>((r) => server.listen(0, r));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const list = (await (await fetch(`${url}/api/providers`, { headers: { 'X-Anthropic-Key': 'sk-ant-x', 'X-ElevenLabs-Key': 'el' } })).json()) as { id: string; kind: string; configured: boolean }[];
+      expect(list.find((p) => p.id === 'anthropic' && p.kind === 'text')?.configured).toBe(true);
+      expect(list.find((p) => p.id === 'elevenlabs')?.configured).toBe(true);
+      expect(list.find((p) => p.id === 'openai' && p.kind === 'text')?.configured).toBe(false);
+
+      const info = await (await fetch(`${url}/api/orchestrator`, { headers: { 'X-Anthropic-Key': 'sk-ant-x' } })).json();
+      expect(info.ready).toBe(true);
+      expect(info.modelOptions.length).toBeGreaterThan(3);
+
+      const res = await fetch(`${url}/api/story`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Anthropic-Key': 'sk-ant-x' },
+        body: JSON.stringify({ context: { ...context, intent: 'teaser' }, text: { provider: 'orchestrator', model: 'auto' }, models: { live: 'claude-sonnet-5-5' } }),
+      });
+      const text = await res.text();
+      expect(text).toMatch(/"model":"claude-sonnet-5-5"/);
+      expect(made[0]).toMatchObject({ provider: 'anthropic', key: 'sk-ant-x' });
+      expect(made[0].llm.calls[0].model).toBe('claude-sonnet-5-5');
+      // The key is used, never echoed back or stored.
+      expect(text).not.toMatch(/sk-ant-x/);
+      expect(JSON.stringify(orch.ledger.summary())).not.toMatch(/sk-ant-x/);
+    } finally {
+      server.close();
+    }
   });
 });

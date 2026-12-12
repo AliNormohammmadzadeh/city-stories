@@ -158,3 +158,12 @@ svg { display: block; }
 
 .server-row { display: flex; gap: 8px; margin-top: 4px; }
 .server-row input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.15); font: inherit; background: #fff; }
+
+/* Per-part models and API keys in Settings */
+.settings-sub { margin: 0; font-size: 13px; font-weight: 400; color: var(--muted); line-height: 1.4; }
+.roles { display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.04); }
+.roles.hidden { display: none; }
+.keys { display: grid; gap: 8px; }
+.keys summary { cursor: pointer; font-size: 15px; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.keys-fields { display: grid; gap: 8px; margin-bottom: 8px; }
+.keys input { font: inherit; font-family: ui-monospace, monospace; font-size: 15px; color: var(--ink); min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--ground); padding: 0 10px; }

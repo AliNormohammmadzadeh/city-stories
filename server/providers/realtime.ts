@@ -4,6 +4,7 @@ export interface RealtimeSessionRequest {
   model: string;
   voice: string;
   instructions: string;
+  apiKey?: string;
 }
 
 /** What the browser needs to open a live voice connection directly with the provider. */
@@ -24,8 +25,8 @@ export interface RealtimeProvider {
 
 export const openaiRealtime: RealtimeProvider = {
   id: 'openai',
-  async createSession({ model, voice, instructions }) {
-    const client = new OpenAI();
+  async createSession({ model, voice, instructions, apiKey }) {
+    const client = new OpenAI(apiKey ? { apiKey } : undefined);
     const secret = await client.realtime.clientSecrets.create({
       session: { type: 'realtime', model, instructions, audio: { output: { voice } } },
     });

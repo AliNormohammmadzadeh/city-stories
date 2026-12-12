@@ -1,4 +1,5 @@
-import type { ProviderInfo, StoryEvent, StoryRequestContext, TextModelChoice, VoiceChoice } from '../../shared/types';
+import type { OrchestratorInfo, ProviderInfo, RoleModels, StoryEvent, StoryRequestContext, TextModelChoice, VoiceChoice } from '../../shared/types';
+import { keyHeaders } from './keys';
 
 /** Browser client for the City Stories API server (keys live there, never here). */
 const SERVER_KEY = 'cityStories.server';
@@ -29,8 +30,15 @@ export function setServer(url: string): void {
 }
 
 export async function fetchProviders(signal?: AbortSignal): Promise<ProviderInfo[]> {
-  const res = await fetch(`${BASE}/api/providers`, { signal });
+  const res = await fetch(`${BASE}/api/providers`, { signal, headers: keyHeaders() });
   if (!res.ok) throw new Error(`API not reachable (${res.status})`);
+  return res.json();
+}
+
+/** Which model does which part, and the models each part can switch to. */
+export async function fetchOrchestrator(signal?: AbortSignal): Promise<OrchestratorInfo> {
+  const res = await fetch(`${BASE}/api/orchestrator`, { signal, headers: keyHeaders() });
+  if (!res.ok) throw new Error(`Orchestrator not reachable (${res.status})`);
   return res.json();
 }
 
@@ -44,11 +52,12 @@ export async function* streamStory(
   context: StoryRequestContext,
   text: TextModelChoice,
   signal: AbortSignal,
+  models: RoleModels = {},
 ): AsyncIterable<StoryEvent> {
   const res = await fetch(`${BASE}/api/story`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ context, text }),
+    headers: { 'Content-Type': 'application/json', ...keyHeaders() },
+    body: JSON.stringify({ context, text, models }),
     signal,
   });
   if (!res.ok || !res.body) {
@@ -74,7 +83,7 @@ export async function* streamStory(
 export async function fetchSpeech(text: string, voice: VoiceChoice, signal?: AbortSignal): Promise<Blob> {
   const res = await fetch(`${BASE}/api/tts`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...keyHeaders() },
     body: JSON.stringify({ text, voice }),
     signal,
   });
@@ -98,7 +107,7 @@ export async function createRealtimeSession(
 ): Promise<RealtimeSessionInfo> {
   const res = await fetch(`${BASE}/api/realtime/session`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...keyHeaders() },
     body: JSON.stringify({ context, provider, model, voice }),
   });
   if (!res.ok) throw new Error(parseError(await res.text()) ?? `Realtime session failed (${res.status})`);

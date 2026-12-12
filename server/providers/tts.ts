@@ -7,6 +7,8 @@ export interface TtsRequest {
   voice: string;
   instructions?: string;
   signal: AbortSignal;
+  /** Key typed into the app for testing; else the server's .env key. */
+  apiKey?: string;
 }
 
 export interface TtsResult {
@@ -23,8 +25,8 @@ export interface TtsProvider {
 
 export const openaiTts: TtsProvider = {
   id: 'openai',
-  async synthesize({ text, model, voice, instructions, signal }) {
-    const client = new OpenAI();
+  async synthesize({ text, model, voice, instructions, signal, apiKey }) {
+    const client = new OpenAI(apiKey ? { apiKey } : undefined);
     const res = await client.audio.speech.create(
       { model, voice, input: text, instructions, response_format: 'mp3' },
       { signal },
@@ -35,10 +37,10 @@ export const openaiTts: TtsProvider = {
 
 export const elevenlabsTts: TtsProvider = {
   id: 'elevenlabs',
-  async synthesize({ text, model, voice, signal }) {
+  async synthesize({ text, model, voice, signal, apiKey }) {
     const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}/stream?output_format=mp3_44100_128`, {
       method: 'POST',
-      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY ?? '', 'Content-Type': 'application/json' },
+      headers: { 'xi-api-key': apiKey ?? process.env.ELEVENLABS_API_KEY ?? '', 'Content-Type': 'application/json' },
       body: JSON.stringify({ text, model_id: model }),
       signal,
     });
@@ -49,8 +51,8 @@ export const elevenlabsTts: TtsProvider = {
 
 export const geminiTts: TtsProvider = {
   id: 'gemini',
-  async synthesize({ text, model, voice, instructions, signal }) {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  async synthesize({ text, model, voice, instructions, signal, apiKey }) {
+    const ai = new GoogleGenAI({ apiKey: apiKey ?? process.env.GEMINI_API_KEY });
     const res = await ai.models.generateContent({
       model,
       contents: instructions ? `${instructions}\n\n${text}` : text,

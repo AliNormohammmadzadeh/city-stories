@@ -117,6 +117,14 @@
         <label>Model
           <select id="set-text-model"></select>
         </label>
+        <div id="set-roles" class="roles hidden">
+          <p class="settings-sub">Model for each part. Defaults: Opus writes stop stories, Haiku answers live, Sonnet fact-checks and plans tours.</p>
+          <label>Stop stories <select id="set-model-story"></select></label>
+          <label>Live answers (questions, turns, "tell me more") <select id="set-model-live"></select></label>
+          <label>Fact-check and translation <select id="set-model-review"></select></label>
+          <label>Tour planner <select id="set-model-planner"></select></label>
+          <button id="set-models-reset" class="ghost small">Use default models</button>
+        </div>
         <label>Voice
           <select id="set-voice-provider"></select>
         </label>
@@ -136,6 +144,16 @@
           <input id="set-length" type="range" min="50" max="220" step="10" />
         </label>
         <label class="check"><input id="set-motion" type="checkbox" /> React when I change direction</label>
+        <details id="set-keys" class="keys">
+          <summary>API keys for testing</summary>
+          <p class="settings-sub">Saved only on this device and sent to your story server with each request. The server uses them for that request and never stores them. Leave a field empty to use the server's own key.</p>
+          <div id="set-keys-fields" class="keys-fields"></div>
+          <div class="server-row">
+            <button id="set-keys-save" class="ghost small">Save keys</button>
+            <button id="set-keys-clear" class="ghost small">Remove all</button>
+          </div>
+          <p id="set-keys-status" class="settings-sub"></p>
+        </details>
         <a class="playground-link" href="./playground.html" target="_blank" rel="noopener">Open the playground to compare providers</a>
       </div>
     </div>

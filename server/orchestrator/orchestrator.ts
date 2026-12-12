@@ -1,13 +1,15 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { GoogleGenAI } from '@google/genai';
+import OpenAI from 'openai';
 import { buildPrompt, SYSTEM_PROMPT } from '../../shared/prompt';
 import { toSentences } from '../../shared/sentences';
 import { orientationLine, templateSentences } from '../../shared/template';
-import type { StoryRequestContext } from '../../shared/types';
+import type { ClientKeys, OrchestratorInfo, RoleModels, StoryRequestContext } from '../../shared/types';
 import type { AiConfig } from '../config';
 import { StoryCache, storyCacheKey, type CachedStory } from './cache';
-import { orchestratorConfig, type OrchestratorConfig, type Role } from './config';
+import { orchestratorConfig, providerOfModel, type OrchestratorConfig, type Role, type RoleConfig } from './config';
 import { CostLedger } from './costs';
-import { AnthropicLlm, type LlmClient, type LlmRequest, type LlmResult } from './llm';
+import { AnthropicLlm, GeminiLlm, makeLlm, OpenAiLlm, type LlmClient, type LlmProvider, type LlmRequest, type LlmResult } from './llm';
 import { GooglePlaces, haversine, OsmPlaces, Routes, type NearbyQuery, type PlacesProvider, type RealPlace, type RouteLeg } from './places';
 
 /**
@@ -59,13 +61,33 @@ export interface TourPlan {
 
 export interface OrchestratorDeps {
   cfg: OrchestratorConfig;
-  /** null = no Anthropic key: offline template and nearest-first tours. */
-  llm: LlmClient | null;
+  /** Clients for the providers the server has keys for. None = offline template and nearest-first tours. */
+  clients: Partial<Record<LlmProvider, LlmClient>>;
   ledger: CostLedger;
   cache: StoryCache;
   places: PlacesProvider;
   routes: Routes;
+  /** Builds a client for a key typed into the app. */
+  llmFactory?: (provider: LlmProvider, apiKey: string) => LlmClient;
+  /** fetch for Google Places / Routes when the app sends its own Google key. */
+  fetchImpl?: typeof fetch;
 }
+
+/** Per request: language, cancel signal, and the app's own model choices and test keys. */
+export interface RequestOptions {
+  language?: string;
+  signal?: AbortSignal;
+  keys?: ClientKeys;
+  models?: RoleModels;
+}
+
+/** The role models one request runs with, and the client for each. */
+interface Exec {
+  roles: Record<Role, RoleConfig>;
+  client(role: Role): LlmClient;
+}
+
+const ROLE_LABEL: Record<Role, string> = { story: 'stop stories', live: 'live answers', review: 'fact-check', planner: 'tour planner' };
 
 const MINUTES_PER_STOP = 5;
 
@@ -119,57 +141,123 @@ export class Orchestrator {
   readonly cfg: OrchestratorConfig;
   readonly ledger: CostLedger;
   readonly cache: StoryCache;
-  private llm: LlmClient | null;
+  private clients: Partial<Record<LlmProvider, LlmClient>>;
   private places: PlacesProvider;
   private routes: Routes;
+  private llmFactory: (provider: LlmProvider, apiKey: string) => LlmClient;
+  private fetchImpl: typeof fetch;
+  private serverKeys: OrchestratorInfo['serverKeys'] = { anthropic: false, openai: false, gemini: false, elevenlabs: false, google: false };
 
   constructor(deps: OrchestratorDeps) {
     this.cfg = deps.cfg;
-    this.llm = deps.llm;
+    this.clients = deps.clients;
     this.ledger = deps.ledger;
     this.cache = deps.cache;
     this.places = deps.places;
     this.routes = deps.routes;
+    this.llmFactory = deps.llmFactory ?? makeLlm;
+    this.fetchImpl = deps.fetchImpl ?? fetch;
+    for (const p of Object.keys(deps.clients) as LlmProvider[]) this.serverKeys[p] = true;
   }
 
   /** Wires the real services from ai.config.json and the environment. */
   static fromEnv(ai: AiConfig, env: NodeJS.ProcessEnv = process.env): Orchestrator {
     const cfg = orchestratorConfig(ai, env);
     const hasKey = !!(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN);
-    return new Orchestrator({
+    const orch = new Orchestrator({
       cfg,
-      llm: hasKey ? new AnthropicLlm(new Anthropic()) : null,
+      clients: {
+        ...(hasKey ? { anthropic: new AnthropicLlm(new Anthropic()) } : {}),
+        ...(env.OPENAI_API_KEY ? { openai: new OpenAiLlm(new OpenAI({ apiKey: env.OPENAI_API_KEY })) } : {}),
+        ...(env.GEMINI_API_KEY ? { gemini: new GeminiLlm(new GoogleGenAI({ apiKey: env.GEMINI_API_KEY })) } : {}),
+      },
       ledger: new CostLedger(cfg.pricing, cfg.ttsPricePer1kChars, env.COST_LOG_FILE ?? 'logs/model-costs.jsonl'),
       cache: new StoryCache(env.STORY_CACHE_DIR ?? 'story-cache'),
       places: cfg.places.provider === 'google' ? new GooglePlaces(fetch, env.GOOGLE_MAPS_API_KEY ?? '') : new OsmPlaces(),
       routes: new Routes(cfg.places.routes, fetch, env.GOOGLE_MAPS_API_KEY ?? ''),
     });
+    orch.serverKeys = { ...orch.serverKeys, elevenlabs: !!env.ELEVENLABS_API_KEY, google: !!env.GOOGLE_MAPS_API_KEY };
+    return orch;
   }
 
+  /** True when the server has a key for the default models. */
   get ready(): boolean {
-    return this.llm !== null;
+    return this.exec({}) !== null;
+  }
+
+  /** Ready for this request: some part's model has a key, from the server or the app. */
+  readyFor(keys: ClientKeys = {}, models: RoleModels = {}): boolean {
+    return this.exec({ keys, models }) !== null;
+  }
+
+  /** Role models for a request: the app's choice where it is an allowed model, else the default. */
+  rolesFor(models: RoleModels = {}): Record<Role, RoleConfig> {
+    const out = { ...this.cfg.roles };
+    for (const role of Object.keys(out) as Role[]) {
+      const m = models[role];
+      if (m && this.cfg.modelOptions.some((o) => o.model === m)) out[role] = { ...out[role], model: m };
+    }
+    return out;
   }
 
   /** What runs where, for GET /api/orchestrator and the startup log. */
-  describe() {
+  describe(keys: ClientKeys = {}, models: RoleModels = {}): OrchestratorInfo {
+    const ready = this.readyFor(keys, models);
     return {
-      ready: this.ready,
-      mode: this.ready ? 'ai' : 'offline-template',
+      ready,
+      mode: ready ? 'ai' : 'offline-template',
       language: this.cfg.language,
       roles: this.cfg.roles,
+      modelOptions: this.cfg.modelOptions,
       places: this.cfg.places,
       narration: this.cfg.narration,
+      serverKeys: this.serverKeys,
       cachedStories: this.cache.size,
     };
   }
 
+  /**
+   * Clients for one request: a key typed into the app wins over the server's
+   * own. Null when no part has a key at all (then: offline template). A part
+   * whose provider has no key fails with a message that says which key to add.
+   */
+  private exec(opts: RequestOptions): Exec | null {
+    const roles = this.rolesFor(opts.models);
+    const made = new Map<LlmProvider, LlmClient | null>();
+    const get = (p: LlmProvider): LlmClient | null => {
+      if (!made.has(p)) {
+        const key = opts.keys?.[p];
+        made.set(p, key ? this.llmFactory(p, key) : this.clients[p] ?? null);
+      }
+      return made.get(p)!;
+    };
+    const has = (p: LlmProvider) => !!opts.keys?.[p] || !!this.clients[p];
+    const providerOf = (role: Role) => providerOfModel(roles[role].model);
+    if (!(Object.keys(roles) as Role[]).some((r) => has(providerOf(r)))) return null;
+    return {
+      roles,
+      client: (role) => {
+        const c = get(providerOf(role));
+        if (!c) throw new Error(`No API key set for ${providerOf(role)} (${ROLE_LABEL[role]} uses ${roles[role].model}). Add it in Settings.`);
+        return c;
+      },
+    };
+  }
+
+  /** Google Places / Routes with the app's key when it sent one, else the server's setup. */
+  private mapsFor(keys: ClientKeys = {}): { places: PlacesProvider; routes: Routes } {
+    if (!keys.google) return { places: this.places, routes: this.routes };
+    return { places: new GooglePlaces(this.fetchImpl, keys.google), routes: new Routes('google', this.fetchImpl, keys.google) };
+  }
+
   /** Picks the model for a story request (same contexts the app already sends to /api/story). */
-  async story(ctx: StoryRequestContext, opts: { language?: string; signal?: AbortSignal } = {}): Promise<StoryRun> {
+  async story(ctx: StoryRequestContext, opts: RequestOptions = {}): Promise<StoryRun> {
     const language = opts.language || this.cfg.language;
-    if (!this.llm) return { provider: 'orchestrator', model: 'template', role: 'offline', cached: false, chunks: template(ctx) };
+    const ex = this.exec(opts);
+    if (!ex) return { provider: 'orchestrator', model: 'template', role: 'offline', cached: false, chunks: template(ctx) };
 
     if (ctx.intent === 'arrival') {
-      const writer = this.cfg.roles.story.model;
+      const writer = ex.roles.story.model;
       const neutral: StoryRequestContext = { ...ctx, directionNeutral: true };
       const hit = this.cache.get(storyCacheKey(neutral, language, writer));
       if (hit) {
@@ -179,7 +267,7 @@ export class Orchestrator {
       }
       if (ctx.directionNeutral) {
         // Prefetch ahead of arrival: there is time to write, fact-check and cache it.
-        const { story } = await this.pregenerate(ctx, { language, signal: opts.signal });
+        const { story } = await this.pregenerate(ctx, { ...opts, language });
         return { provider: 'orchestrator', model: story.writer, role: 'story', cached: false, chunks: words(story.sentences) };
       }
       // Walker is already there and nothing is cached: stream from the story model at low effort.
@@ -189,7 +277,7 @@ export class Orchestrator {
         model: writer,
         role: 'story',
         cached: false,
-        chunks: this.streamRole('story', { system: withLanguage(system, language), user, effort: 'low', maxTokens: 4000, signal: opts.signal }),
+        chunks: this.streamRole(ex, 'story', { system: withLanguage(system, language), user, effort: 'low', maxTokens: 4000, signal: opts.signal }),
       };
     }
 
@@ -197,10 +285,10 @@ export class Orchestrator {
     const { system, user } = buildPrompt(ctx);
     return {
       provider: 'orchestrator',
-      model: this.cfg.roles.live.model,
+      model: ex.roles.live.model,
       role: 'live',
       cached: false,
-      chunks: this.streamRole('live', { system: withLanguage(system, language), user, signal: opts.signal }),
+      chunks: this.streamRole(ex, 'live', { system: withLanguage(system, language), user, signal: opts.signal }),
     };
   }
 
@@ -211,11 +299,12 @@ export class Orchestrator {
    */
   async pregenerate(
     ctx: StoryRequestContext,
-    opts: { language?: string; signal?: AbortSignal; force?: boolean } = {},
+    opts: RequestOptions & { force?: boolean } = {},
   ): Promise<{ story: CachedStory; cached: boolean; fromCache: boolean }> {
-    if (!this.llm) throw new Error('Pre-generating stories needs ANTHROPIC_API_KEY.');
+    const ex = this.exec(opts);
+    if (!ex) throw new Error('Pre-generating stories needs ANTHROPIC_API_KEY.');
     const language = opts.language || this.cfg.language;
-    const writer = this.cfg.roles.story.model;
+    const writer = ex.roles.story.model;
     const neutral: StoryRequestContext = { ...ctx, intent: 'arrival', directionNeutral: true };
     const key = storyCacheKey(neutral, language, writer);
     const hit = opts.force ? undefined : this.cache.get(key);
@@ -225,13 +314,13 @@ export class Orchestrator {
     }
 
     const brief = buildPrompt(neutral);
-    const draft = await this.callRole('story', { ...brief, signal: opts.signal });
+    const draft = await this.callRole(ex, 'story', { ...brief, signal: opts.signal });
 
     let text = draft.text.trim();
     let reviewer: string | null = null;
     let issues: string[] = [];
     try {
-      const review = await this.callRole('review', {
+      const review = await this.callRole(ex, 'review', {
         system: REVIEW_SYSTEM,
         user: `Target language: ${language}\n\n<brief>\n${brief.user}\n</brief>\n\n<story>\n${text}\n</story>`,
         jsonSchema: REVIEW_SCHEMA,
@@ -266,9 +355,10 @@ export class Orchestrator {
   }
 
   /** Live Q&A at a place: fast model, answers only from the place's brief. */
-  ask(ctx: StoryRequestContext, question: string, opts: { language?: string; signal?: AbortSignal } = {}): StoryRun {
+  ask(ctx: StoryRequestContext, question: string, opts: RequestOptions = {}): StoryRun {
     const q = question.trim().slice(0, 500);
-    if (!this.llm) {
+    const ex = this.exec(opts);
+    if (!ex) {
       return {
         provider: 'orchestrator',
         model: 'template',
@@ -283,10 +373,10 @@ export class Orchestrator {
 The walker has asked you a question. Answer it in under 60 spoken words using the brief. If the brief does not cover it, say honestly that you don't know rather than guessing.`;
     return {
       provider: 'orchestrator',
-      model: this.cfg.roles.live.model,
+      model: ex.roles.live.model,
       role: 'live',
       cached: false,
-      chunks: this.streamRole('live', {
+      chunks: this.streamRole(ex, 'live', {
         system: withLanguage(system, opts.language || this.cfg.language),
         user: `${user}\n\nThe walker asks: "${q}"`,
         signal: opts.signal,
@@ -294,15 +384,18 @@ The walker has asked you a question. Answer it in under 60 spoken words using th
     };
   }
 
-  findPlaces(q: NearbyQuery, signal?: AbortSignal): Promise<RealPlace[]> {
-    return this.places.nearby(q, signal);
+  findPlaces(q: NearbyQuery, opts: RequestOptions = {}): Promise<RealPlace[]> {
+    return this.mapsFor(opts.keys).places.nearby(q, opts.signal);
   }
 
   /** Tour director: real places from the map, chosen and ordered by the planner model. */
-  async planTour(req: TourRequest, signal?: AbortSignal): Promise<TourPlan> {
+  async planTour(req: TourRequest, opts: RequestOptions = {}): Promise<TourPlan> {
+    const signal = opts.signal;
+    const maps = this.mapsFor(opts.keys);
+    const ex = this.exec(opts);
     const minutes = clamp(req.minutes ?? 60, 10, 480);
     const maxStops = clamp(req.maxStops ?? 8, 1, 20);
-    const candidates = await this.places.nearby({ lat: req.lat, lng: req.lng, radiusMeters: clamp(req.radiusMeters ?? 800, 100, 5000), limit: 30 }, signal);
+    const candidates = await maps.places.nearby({ lat: req.lat, lng: req.lng, radiusMeters: clamp(req.radiusMeters ?? 800, 100, 5000), limit: 30 }, signal);
     if (!candidates.length) throw new Error('No real places found near this point. Try a bigger radius.');
     const byId = new Map(candidates.map((c) => [c.id, c]));
 
@@ -311,12 +404,12 @@ The walker has asked you a question. Answer it in under 60 spoken words using th
     let planner = 'nearest-first';
     let picked: { place: RealPlace; reason: string }[] = [];
 
-    if (this.llm) {
+    if (ex) {
       try {
         const list = candidates
           .map((c) => `${c.id} | ${c.name} | ${c.category ?? 'place'} | ${c.distanceMeters ?? '?'} m from start${c.facts.length ? ` | ${c.facts.join(' ')}` : ''}`)
           .join('\n');
-        const res = await this.callRole('planner', {
+        const res = await this.callRole(ex, 'planner', {
           system: PLANNER_SYSTEM,
           user: `City: ${req.city ?? 'unknown'}\nStart: ${req.lat.toFixed(5)}, ${req.lng.toFixed(5)}\nTime budget: ${minutes} minutes\nAt most ${maxStops} stops\nInterests: ${req.interests?.length ? req.interests.join(', ') : 'none given'}\n\nCandidates (id | name | kind | distance | facts):\n${list}`,
           jsonSchema: PLANNER_SCHEMA,
@@ -346,7 +439,7 @@ The walker has asked you a question. Answer it in under 60 spoken words using th
     if (!picked.length) picked = nearestFirst(req, candidates, minutes, maxStops).map((place) => ({ place, reason: place.category ? `A ${place.category} close to your route.` : 'Close to your route.' }));
 
     const stops: TourStop[] = picked.map((p, i) => ({ ...p.place, order: i + 1, reason: p.reason }));
-    const legs = await this.routes.legs(stops, signal);
+    const legs = await maps.routes.legs(stops, signal);
     const totalMinutes = Math.round(legs.reduce((s, l) => s + l.durationSeconds, 0) / 60 + stops.length * MINUTES_PER_STOP);
     return {
       title,
@@ -364,19 +457,20 @@ The walker has asked you a question. Answer it in under 60 spoken words using th
 
   // ---- model calls, each one priced ----
 
-  private request(role: Role, r: Partial<LlmRequest> & { system: string; user: string }): LlmRequest {
-    const rc = this.cfg.roles[role];
+  private request(ex: Exec, role: Role, r: Partial<LlmRequest> & { system: string; user: string }): LlmRequest {
+    const rc = ex.roles[role];
     return { model: rc.model, effort: rc.effort, maxTokens: rc.maxTokens, ...r };
   }
 
-  private async callRole(role: Role, r: Partial<LlmRequest> & { system: string; user: string }): Promise<LlmResult> {
-    const res = await this.llm!.complete(this.request(role, r));
-    this.ledger.recordLlm(role, res.model, res.usage);
+  private async callRole(ex: Exec, role: Role, r: Partial<LlmRequest> & { system: string; user: string }): Promise<LlmResult> {
+    const res = await ex.client(role).complete(this.request(ex, role, r));
+    this.ledger.recordLlm(role, res.model, res.usage, providerOfModel(ex.roles[role].model));
     return res;
   }
 
-  private streamRole(role: Role, r: Partial<LlmRequest> & { system: string; user: string }): AsyncIterable<string> {
-    return this.llm!.stream(this.request(role, r), (res) => this.ledger.recordLlm(role, res.model, res.usage));
+  private streamRole(ex: Exec, role: Role, r: Partial<LlmRequest> & { system: string; user: string }): AsyncIterable<string> {
+    const client = ex.client(role);
+    return client.stream(this.request(ex, role, r), (res) => this.ledger.recordLlm(role, res.model, res.usage, providerOfModel(ex.roles[role].model)));
   }
 }
 
