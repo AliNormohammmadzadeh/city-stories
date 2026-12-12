@@ -10,6 +10,8 @@ export interface TextRequest {
   model: string;
   context: StoryRequestContext;
   signal: AbortSignal;
+  /** Key typed into the app for testing; else the server's .env key. */
+  apiKey?: string;
 }
 
 /** One text model provider. Yields raw text chunks as they stream in. */
@@ -22,8 +24,8 @@ const maxTokensFor = (ctx: StoryRequestContext) => (ctx.intent === 'arrival' ? 1
 
 export const anthropicText: TextProvider = {
   id: 'anthropic',
-  async *stream({ system, user, model, context, signal }) {
-    const client = new Anthropic();
+  async *stream({ system, user, model, context, signal, apiKey }) {
+    const client = new Anthropic(apiKey ? { apiKey } : undefined);
     const stream = client.beta.messages.stream(
       {
         model,
@@ -48,8 +50,8 @@ export const anthropicText: TextProvider = {
 
 export const openaiText: TextProvider = {
   id: 'openai',
-  async *stream({ system, user, model, context, signal }) {
-    const client = new OpenAI();
+  async *stream({ system, user, model, context, signal, apiKey }) {
+    const client = new OpenAI(apiKey ? { apiKey } : undefined);
     const stream = await client.responses.create(
       { model, instructions: system, input: user, max_output_tokens: maxTokensFor(context), stream: true },
       { signal },
@@ -62,8 +64,8 @@ export const openaiText: TextProvider = {
 
 export const geminiText: TextProvider = {
   id: 'gemini',
-  async *stream({ system, user, model, context, signal }) {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  async *stream({ system, user, model, context, signal, apiKey }) {
+    const ai = new GoogleGenAI({ apiKey: apiKey ?? process.env.GEMINI_API_KEY });
     const stream = await ai.models.generateContentStream({
       model,
       contents: user,

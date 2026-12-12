@@ -1,4 +1,4 @@
-import type { StoryStyle, TextModelChoice, VoiceChoice } from '../../shared/types';
+import type { RoleModels, StoryStyle, TextModelChoice, VoiceChoice } from '../../shared/types';
 
 /** Which providers the walker app uses. Saved on the device. */
 export interface AiSettings {
@@ -7,6 +7,8 @@ export interface AiSettings {
   style: StoryStyle;
   /** Speak a short reaction when the walker changes direction. */
   motionReactions: boolean;
+  /** Model for each part when the writer is "Auto". Empty = the server's defaults (Opus, Haiku, Sonnet). */
+  models: RoleModels;
 }
 
 export const DEFAULT_SETTINGS: AiSettings = {
@@ -15,6 +17,7 @@ export const DEFAULT_SETTINGS: AiSettings = {
   voice: { provider: 'browser', voice: 'default' },
   style: { tone: 'warm', lengthWords: 110 },
   motionReactions: true,
+  models: {},
 };
 
 /** Default speaking style for providers that accept voice instructions (OpenAI TTS, Gemini TTS). */

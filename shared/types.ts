@@ -141,3 +141,33 @@ export interface ProviderInfo {
   defaultModel: string;
   defaultVoice?: string;
 }
+
+/** The jobs the orchestrator gives to a model. */
+export type OrchestratorRole = 'story' | 'live' | 'review' | 'planner';
+
+/** Per-part model choice from the app's Settings. Missing parts use the server's defaults. */
+export type RoleModels = Partial<Record<OrchestratorRole, string>>;
+
+/** API keys entered in the app for testing. Kept on the device; sent per request, never stored on the server. */
+export interface ClientKeys {
+  anthropic?: string;
+  openai?: string;
+  gemini?: string;
+  elevenlabs?: string;
+  google?: string;
+}
+
+/** GET /api/orchestrator */
+export interface OrchestratorInfo {
+  ready: boolean;
+  mode: 'ai' | 'offline-template';
+  language: string;
+  roles: Record<OrchestratorRole, { model: string; effort: string; maxTokens: number }>;
+  /** Models each part can be switched to, from every text provider. */
+  modelOptions: { model: string; provider: 'anthropic' | 'openai' | 'gemini' }[];
+  places: { provider: 'osm' | 'google'; routes: 'google' | 'estimate' };
+  narration: { provider: string; fallback: string };
+  /** Which keys the server has in its own .env. */
+  serverKeys: { anthropic: boolean; openai: boolean; gemini: boolean; elevenlabs: boolean; google: boolean };
+  cachedStories: number;
+}

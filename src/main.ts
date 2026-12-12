@@ -11,9 +11,10 @@ import { loadRoute } from './locations/loader';
 import type { MarkedLocation } from './locations/types';
 import { ProximityEngine } from './proximity/engine';
 import { SimWalkerSource } from './sim/simSource';
-import type { MotionEvent, ProviderInfo } from '../shared/types';
+import type { MotionEvent, OrchestratorInfo, OrchestratorRole, ProviderInfo, RoleModels } from '../shared/types';
 import type { NearbyLocation } from './proximity/engine';
-import { fetchProviders, getServer, setServer, uploadTrip } from './ai/api';
+import { fetchOrchestrator, fetchProviders, getServer, setServer, uploadTrip } from './ai/api';
+import { getKeys, KEY_FIELDS, maskKey, setKeys } from './ai/keys';
 import { IntentEngine } from './intent/engine';
 import { parseTrip, TripRecorder } from './record/recorder';
 import { ReplaySensorSource } from './record/replaySource';
@@ -37,6 +38,7 @@ let activeId: string | null = null;
 let city: string | undefined;
 let settings: AiSettings = loadSettings();
 let providers: ProviderInfo[] = [];
+let orchInfo: OrchestratorInfo | null = null;
 let serverOnline = false;
 const mapView = new MapView($('map'));
 // Android's WebView can't speak, so the Android app uses the phone's TextToSpeech through the plugin.
@@ -50,7 +52,7 @@ const intent = new IntentEngine();
 let recorder: TripRecorder | null = null;
 
 const reportAiError = (msg: string) => toast(`AI fell back to offline mode: ${msg}`);
-const remoteGenerator = new RemoteStoryGenerator(() => settings.text, reportAiError);
+const remoteGenerator = new RemoteStoryGenerator(() => settings.text, reportAiError, () => settings.models);
 const templateGenerator = new TemplateStoryGenerator();
 const serverVoice = new ServerVoice(
   () => ({ ...settings.voice, instructions: settings.voice.instructions ?? DEFAULT_VOICE_INSTRUCTIONS }),
@@ -531,11 +533,104 @@ function renderSettings(): void {
   $<HTMLInputElement>('set-length').value = String(settings.style.lengthWords);
   $('set-length-val').textContent = `about ${settings.style.lengthWords} words`;
   $<HTMLInputElement>('set-motion').checked = settings.motionReactions;
+  renderRoleModels();
+  renderKeys();
   const ready = list.filter((p) => p.configured && p.id !== 'template' && p.id !== 'browser').length;
   $('settings-status').textContent = serverOnline
     ? `Connected to the story server · ${ready} AI provider${ready === 1 ? '' : 's'} ready`
     : 'Offline: stories come from the facts list and the phone voice. Start the server for AI.';
 }
+
+// ---- Model for each part (when the writer is "Auto") ----
+const ROLES: OrchestratorRole[] = ['story', 'live', 'review', 'planner'];
+const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Claude', openai: 'OpenAI', gemini: 'Gemini' };
+
+function renderRoleModels(): void {
+  const show = !!orchInfo && sel('set-text-provider').value === 'orchestrator';
+  $('set-roles').classList.toggle('hidden', !show);
+  if (!show || !orchInfo) return;
+  const hasKey = (provider: string) => providers.some((p) => p.kind === 'text' && p.id === provider && p.configured);
+  for (const role of ROLES) {
+    const def = orchInfo.roles[role].model;
+    const items = orchInfo.modelOptions.map((o) => ({
+      value: o.model,
+      label: `${PROVIDER_LABEL[o.provider] ?? o.provider} · ${o.model}${o.model === def ? ' (default)' : ''}${hasKey(o.provider) ? '' : ' (no API key)'}`,
+    }));
+    fillSelect(sel(`set-model-${role}`), items, settings.models[role] || def);
+  }
+}
+
+/** Only parts changed from the server's default are saved, so new defaults apply to the rest. */
+function readRoleModels(): RoleModels {
+  if (!orchInfo) return settings.models;
+  const out: RoleModels = {};
+  for (const role of ROLES) {
+    const v = sel(`set-model-${role}`).value;
+    if (v && v !== orchInfo.roles[role].model) out[role] = v;
+  }
+  return out;
+}
+
+$('set-models-reset').addEventListener('click', () => {
+  settings = { ...settings, models: {} };
+  saveSettings(settings);
+  renderSettings();
+});
+
+// ---- API keys for testing (kept on this device) ----
+function renderKeys(): void {
+  const box = $('set-keys-fields');
+  if (!box.childElementCount) {
+    for (const f of KEY_FIELDS) {
+      const label = document.createElement('label');
+      label.textContent = f.label;
+      const input = document.createElement('input');
+      input.id = `set-key-${f.id}`;
+      input.type = 'password';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.placeholder = f.placeholder;
+      label.append(input);
+      box.append(label);
+    }
+  }
+  const keys = getKeys();
+  for (const f of KEY_FIELDS) {
+    const input = $<HTMLInputElement>(`set-key-${f.id}`);
+    if (document.activeElement !== input) input.value = keys[f.id] ?? '';
+  }
+  const saved = KEY_FIELDS.filter((f) => keys[f.id]).map((f) => `${f.label.split(' (')[0]} ${maskKey(keys[f.id]!)}`);
+  const server = orchInfo ? KEY_FIELDS.filter((f) => orchInfo!.serverKeys[f.id]).map((f) => f.label.split(' (')[0]) : [];
+  $('set-keys-status').textContent = [
+    saved.length ? `Saved on this device: ${saved.join(', ')}.` : 'No keys saved on this device.',
+    server.length ? `The server has its own key for: ${server.join(', ')}.` : '',
+  ].join(' ');
+}
+
+async function applyKeys(next: Parameters<typeof setKeys>[0], message: string): Promise<void> {
+  const hadEleven = !!getKeys().elevenlabs;
+  setKeys(next);
+  await connectServer();
+  // A newly added ElevenLabs key: switch narration to it (the phone voice stays the fallback).
+  const eleven = providers.find((p) => p.kind === 'tts' && p.id === 'elevenlabs' && p.configured);
+  if (!hadEleven && getKeys().elevenlabs && eleven && settings.voice.provider === 'browser') {
+    settings = { ...settings, voice: { provider: eleven.id, model: eleven.defaultModel, voice: eleven.defaultVoice ?? '' } };
+    saveSettings(settings);
+    player.setNarrator(currentVoice());
+    renderSettings();
+  }
+  toast(serverOnline ? message : `${message} The story server isn't reachable, so they can't be used yet.`);
+}
+
+$('set-keys-save').addEventListener('click', () => {
+  const next: Record<string, string> = {};
+  for (const f of KEY_FIELDS) next[f.id] = $<HTMLInputElement>(`set-key-${f.id}`).value;
+  void applyKeys(next, 'API keys saved on this device.');
+});
+$('set-keys-clear').addEventListener('click', () => {
+  for (const f of KEY_FIELDS) $<HTMLInputElement>(`set-key-${f.id}`).value = '';
+  void applyKeys({}, 'API keys removed from this device.');
+});
 
 function readSettings(): void {
   settings = {
@@ -543,6 +638,7 @@ function readSettings(): void {
     voice: { provider: sel('set-voice-provider').value, voice: sel('set-voice').value, model: sel('set-voice-model').value },
     style: { tone: sel('set-tone').value as AiSettings['style']['tone'], lengthWords: Number($<HTMLInputElement>('set-length').value) },
     motionReactions: $<HTMLInputElement>('set-motion').checked,
+    models: readRoleModels(),
   };
   saveSettings(settings);
   player.setGenerator(currentGenerator());
@@ -563,7 +659,7 @@ for (const id of ['set-text-provider', 'set-voice-provider']) {
     readSettings();
   });
 }
-for (const id of ['set-text-model', 'set-voice', 'set-voice-model', 'set-tone', 'set-length', 'set-motion']) {
+for (const id of ['set-text-model', 'set-voice', 'set-voice-model', 'set-tone', 'set-length', 'set-motion', ...ROLES.map((r) => `set-model-${r}`)]) {
   $(id).addEventListener(id === 'set-length' ? 'input' : 'change', () => {
     readSettings();
     renderSettings();
@@ -591,6 +687,7 @@ async function connectServer(): Promise<void> {
       providers = [];
       serverOnline = false;
     }
+    orchInfo = serverOnline ? await fetchOrchestrator(AbortSignal.timeout(4000)).catch(() => null) : null;
   }
   if (!serverOnline && (settings.text.provider !== 'template' || settings.voice.provider !== 'browser')) {
     settings = { ...settings, text: OFFLINE_TEXT, voice: DEFAULT_SETTINGS.voice };

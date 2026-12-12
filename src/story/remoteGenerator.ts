@@ -1,4 +1,4 @@
-import type { TextModelChoice } from '../../shared/types';
+import type { RoleModels, TextModelChoice } from '../../shared/types';
 import { streamStory } from '../ai/api';
 import { TemplateStoryGenerator } from './templateGenerator';
 import type { StoryContext, StoryGenerator } from './types';
@@ -12,7 +12,12 @@ export class RemoteStoryGenerator implements StoryGenerator {
   readonly id: string;
   private fallback = new TemplateStoryGenerator();
 
-  constructor(private choice: () => TextModelChoice, private onError: (msg: string) => void = () => {}) {
+  constructor(
+    private choice: () => TextModelChoice,
+    private onError: (msg: string) => void = () => {},
+    /** Per-part model choice for the orchestrator ("Auto"). */
+    private models: () => RoleModels = () => ({}),
+  ) {
     this.id = 'remote';
   }
 
@@ -21,7 +26,7 @@ export class RemoteStoryGenerator implements StoryGenerator {
     const { location: _location, ...context } = ctx;
     let spoke = false;
     try {
-      for await (const e of streamStory(context, this.choice(), signal)) {
+      for await (const e of streamStory(context, this.choice(), signal, this.models())) {
         if (e.type === 'sentence') {
           spoke = true;
           yield e.text;
